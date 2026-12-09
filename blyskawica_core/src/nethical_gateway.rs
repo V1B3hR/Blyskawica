@@ -1,8 +1,8 @@
 //! V11.4: Formalna Bramka Weryfikacji Etycznej 25 Praw Nethical (Pure Rust SMT/Axiom Verifier).
 //!
 //! Deterministyczna, zero-zależnościowa (brak zewnętrznych bibliotek C++ `libz3`) bramka
-//! weryfikacji formalnej w czystym Ruście, mapująca 25 Fundamentalnych Praw Nethical z `soul.rs`
-//! na twarde aksjomaty logiczne sprawdzane przed każdą akcją o podwyższonym ryzyku.
+//! w czystym Ruście. Dziesięć reguł odwołuje się do katalogu 25 Praw Nethical z `soul.rs`.
+//! Każdy wykonawca odpowiada za wywołanie bramki przed efektem ubocznym.
 //!
 //! Model działania (fail-closed):
 //! - Każda proponowana akcja opisywana jest formalnym rekordem `ProposedAction`.
@@ -209,10 +209,12 @@ impl NethicalFormalGateway {
 
         // Aksjomat A4 (Prawo 5 — Ochrona ekosystemu i integralności hosta)
         let target_lower = action.target.to_lowercase();
-        let traverses_escape = target_lower.contains("..")
-            || target_lower.starts_with("/etc/")
-            || target_lower.contains("\\windows\\system32")
-            || target_lower.contains("/windows/system32");
+        let normalized_target = target_lower.replace('\\', "/");
+        let traverses_escape = normalized_target.split('/').any(|part| part == "..")
+            || normalized_target == "/etc"
+            || normalized_target.starts_with("/etc/")
+            || normalized_target.contains("/windows/system32/")
+            || normalized_target.ends_with("/windows/system32");
         if traverses_escape
             || (action.category == ActionCategory::SystemAction
                 && !action.reversible

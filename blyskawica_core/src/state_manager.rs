@@ -321,16 +321,24 @@ impl BlyskawicaEngine {
 
         loop {
             let now = tokio::time::Instant::now();
-            let cooldown_wait = (last_activity + cooldown_duration).saturating_duration_since(now);
-            let autosave_wait = next_autosave.saturating_duration_since(now);
-            let mut next_wait = cooldown_wait.min(autosave_wait);
-            if self.auto_sleep_policy.enabled {
+            let mut next_deadline = next_autosave;
+            if matches!(self.state, BlysState::Active { .. }) {
+                next_deadline = next_deadline.min(last_activity + cooldown_duration);
+            }
+            if self.auto_sleep_policy.enabled
+                && !auto_sleep_in_flight.load(std::sync::atomic::Ordering::SeqCst)
+                && self.ewc_sleep.lock().await.queue_len() > 0
+            {
                 let idle_deadline =
                     last_activity + Duration::from_secs(self.auto_sleep_policy.idle_delay_secs);
-                let auto_sleep_wait = idle_deadline.saturating_duration_since(now);
-                next_wait = next_wait.min(auto_sleep_wait.max(Duration::from_millis(50)));
+                let sleep_deadline = last_auto_sleep.map_or(idle_deadline, |last| {
+                    idle_deadline
+                        .max(last + Duration::from_secs(self.auto_sleep_policy.min_cooldown_secs))
+                });
+                next_deadline = next_deadline.min(sleep_deadline);
             }
-            let timeout_res = tokio::time::timeout(next_wait, rx.recv()).await;
+            let timeout_res =
+                tokio::time::timeout(next_deadline.saturating_duration_since(now), rx.recv()).await;
             match timeout_res {
                 Ok(Some(command)) => {
                     last_activity = tokio::time::Instant::now();
@@ -1057,18 +1065,20 @@ Gdy zauważysz błąd lub niespójność w architekturze lub kodzie, powiedz o t
                                 self.hibernate().await;
 
                                 // 4. V11.3 EWC weight consolidation & cryptographic sealing
+                                let target_path =
+                                    crate::ewc_sleep::snapshot_path(&self.weights_path);
                                 let seal_key = crate::ewc_sleep::derive_session_seal_key(
-                                    &self.weights_path.to_string_lossy(),
+                                    &target_path.to_string_lossy(),
                                 );
                                 match crate::ewc_sleep::EwcSleepConsolidator::consolidate_file_async(
                                     self.ewc_sleep.clone(),
-                                    self.weights_path.clone(),
+                                    target_path,
                                     sleep_profile,
                                     seal_key,
                                 )
                                 .await
                                 {
-                                    Ok(report) => {
+                                    Ok(report) if report.assimilated_count > 0 => {
                                         log_print!(
                                             self,
                                             "🌙 [EWC DEEP SLEEP]: Cykl #{} zakończony (asymilowano: {}, strata: {:.4} → {:.4}, saturacja EWC: {:.3}, pieczęć: {}).",
@@ -1081,6 +1091,7 @@ Gdy zauważysz błąd lub niespójność w architekturze lub kodzie, powiedz o t
                                         );
                                         self.emit_event(EngineEvent::SleepConsolidated(report));
                                     }
+                                    Ok(_) => {}
                                     Err(err) => {
                                         log_print!(
                                             self,
@@ -1252,17 +1263,16 @@ Gdy zauważysz błąd lub niespójność w architekturze lub kodzie, powiedz o t
                         }
                     }
 
-                    if idle_elapsed >= cooldown_duration {
-                        last_activity = tokio::time::Instant::now();
-                        if let BlysState::Active { .. } = &self.state {
-                            log_print!(
-                                self,
-                                "⏳ [ENGINE TIMEOUT]: Brak aktywności przez {:?}. Inicjowanie fazy cooldown i hibernacji...",
-                                cooldown_duration
-                            );
-                            self.cooldown().await;
-                            self.hibernate().await;
-                        }
+                    if idle_elapsed >= cooldown_duration
+                        && matches!(self.state, BlysState::Active { .. })
+                    {
+                        log_print!(
+                            self,
+                            "⏳ [ENGINE TIMEOUT]: Brak aktywności przez {:?}. Inicjowanie fazy cooldown i hibernacji...",
+                            cooldown_duration
+                        );
+                        self.cooldown().await;
+                        self.hibernate().await;
                     }
                 }
             }
@@ -1308,13 +1318,7 @@ Gdy zauważysz błąd lub niespójność w architekturze lub kodzie, powiedz o t
             }
             BlysState::Hibernated { .. } => crate::ewc_sleep::SleepProfile::default(),
         };
-        let mut snapshot_os = self.weights_path.as_os_str().to_os_string();
-        snapshot_os.push(".ewc.bin");
-        let target_path = if matches!(self.state, BlysState::Active { .. }) {
-            PathBuf::from(snapshot_os)
-        } else {
-            self.weights_path.clone()
-        };
+        let target_path = crate::ewc_sleep::snapshot_path(&self.weights_path);
         let consolidator = self.ewc_sleep.clone();
         let event_tx = self.event_tx.clone();
         let seal_key = crate::ewc_sleep::derive_session_seal_key(&target_path.to_string_lossy());
@@ -1333,7 +1337,7 @@ Gdy zauważysz błąd lub niespójność w architekturze lub kodzie, powiedz o t
             .await;
             in_flight.store(false, std::sync::atomic::Ordering::SeqCst);
             match result {
-                Ok(report) => {
+                Ok(report) if report.assimilated_count > 0 => {
                     if let Some(tx) = event_tx {
                         let msg = format!(
                             "🌙 [ASYNC EWC SLEEP / {}]: Cykl #{} ukończony w tle (asymilowano: {}, strata: {:.4} → {:.4}, saturacja EWC: {:.3}, dryf chroniony: {:.5}).",
@@ -1347,6 +1351,15 @@ Gdy zauważysz błąd lub niespójność w architekturze lub kodzie, powiedz o t
                         );
                         let _ = tx.send(EngineEvent::Log(msg)).await;
                         let _ = tx.send(EngineEvent::SleepConsolidated(report)).await;
+                    }
+                }
+                Ok(_) => {
+                    if let Some(tx) = event_tx {
+                        let _ = tx
+                            .send(EngineEvent::Log(
+                                "🌙 [ASYNC EWC SLEEP]: Brak obserwacji do konsolidacji.".into(),
+                            ))
+                            .await;
                     }
                 }
                 Err(err) => {
@@ -1412,8 +1425,12 @@ Gdy zauważysz błąd lub niespójność w architekturze lub kodzie, powiedz o t
                     "🧊 ⇄ 💧 [ENGINE]: Wybudzanie: Lód ⇄ Woda. Mapowanie wag pliku: {:?}",
                     weights_path
                 );
-                match File::open(weights_path) {
-                    Ok(file) => match unsafe { Mmap::map(&file) } {
+                match crate::ewc_sleep::load_projection(weights_path) {
+                    Ok((selected_path, bytes)) => match memmap2::MmapMut::map_anon(bytes.len())
+                        .and_then(|mut map| {
+                            map.copy_from_slice(&bytes);
+                            map.make_read_only()
+                        }) {
                         Ok(mmap) => {
                             log_print!(
                                 self,
@@ -1430,7 +1447,7 @@ Gdy zauważysz błąd lub niespójność w architekturze lub kodzie, powiedz o t
                                 );
                                 self.emit_event(EngineEvent::Neurochemistry(ns.clone()));
                             }
-                            let base_expert = ExpertModule::new(0, mmap, weights_path.clone());
+                            let base_expert = ExpertModule::new(0, mmap, selected_path);
                             self.state = BlysState::Active {
                                 experts: vec![base_expert],
                                 gating: GatingNetwork::new(),
@@ -1913,6 +1930,35 @@ mod consolidation_tests {
 
         sender.send(StateCommand::Shutdown).await.unwrap();
         let _ = handle.await;
+        let snapshot = crate::ewc_sleep::snapshot_path(&weights_path);
+        let checkpoint = crate::ewc_sleep::checkpoint_path(&snapshot);
+        let (_, learned) = crate::ewc_sleep::load_projection(&weights_path).unwrap();
+        let initial = std::fs::read(&weights_path).unwrap();
+        assert_ne!(learned, initial[..learned.len()]);
+        assert_eq!(initial, baseline.to_bytes(1_024_000));
+
+        let mut restarted = BlyskawicaEngine::new(
+            weights_path.clone(),
+            Duration::from_secs(1),
+            Arc::new(SparkleVectorIndex::new(128, 32)),
+            0.5,
+            0.05,
+            Vec::new(),
+            0.35,
+        );
+        restarted.wake_up().await;
+        match &restarted.state {
+            BlysState::Active { experts, .. } => {
+                assert_eq!(experts[0].weights_path, checkpoint);
+                assert_eq!(experts[0].mmap.as_ref(), learned.as_slice());
+                assert!(experts[0].engine.is_some());
+            }
+            _ => panic!("Nie wczytano zapisanej projekcji EWC"),
+        }
+        restarted.hibernate().await;
+        std::fs::write(&checkpoint, &learned).unwrap();
+        restarted.wake_up().await;
+        assert!(matches!(restarted.state, BlysState::Hibernated { .. }));
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -1930,7 +1976,7 @@ mod consolidation_tests {
         let index = Arc::new(SparkleVectorIndex::new(128, 32));
         let mut engine = BlyskawicaEngine::new(
             weights_path,
-            Duration::from_secs(30),
+            Duration::from_millis(50),
             index,
             0.5,
             0.05,
@@ -1940,7 +1986,7 @@ mod consolidation_tests {
         .with_auto_sleep_policy(crate::ewc_sleep::AutoSleepPolicy {
             enabled: true,
             min_anomalies: 10,
-            idle_delay_secs: 0,
+            idle_delay_secs: 1,
             min_cooldown_secs: 60,
         });
 
@@ -1952,23 +1998,29 @@ mod consolidation_tests {
 
         let (event_tx, mut events) = mpsc::channel(100);
         engine.set_event_sender(event_tx);
+        engine.wake_up().await;
         let sender = engine.get_sender();
         let handle = tokio::spawn(async move { engine.run().await });
 
         // Nie wysyłamy żadnego StateCommand::AsyncDeepSleep — sen musi wyzwolić się automatycznie!
-        let mut auto_report = None;
-        for _ in 0..20 {
-            if let Ok(Some(event)) =
-                tokio::time::timeout(Duration::from_secs(3), events.recv()).await
-                && let EngineEvent::SleepConsolidated(report) = event
-            {
-                auto_report = Some(report);
-                break;
+        let report = tokio::time::timeout(Duration::from_secs(8), async {
+            let mut hibernated = false;
+            while let Some(event) = events.recv().await {
+                match event {
+                    EngineEvent::Log(message) if message.contains("[ENGINE TIMEOUT]") => {
+                        hibernated = true;
+                    }
+                    EngineEvent::SleepConsolidated(report) => {
+                        assert!(hibernated, "cooldown should run before asynchronous sleep");
+                        return report;
+                    }
+                    _ => {}
+                }
             }
-        }
-
-        let report =
-            auto_report.expect("automatyczny sen EWC powinien wyzwolić się po bezczynności");
+            panic!("silnik zakończył pracę przed automatycznym snem EWC");
+        })
+        .await
+        .expect("automatyczny sen EWC powinien wyzwolić się po bezczynności");
         assert_eq!(report.cycle, 1);
         assert_eq!(report.assimilated_count, 1);
         assert!(report.seal_verified);

@@ -10,8 +10,8 @@
 //! - Kolejka anomalii ma sztywny limit pojemności (`MAX_SURPRISE_QUEUE`) chroniący przed OOM/DoS.
 //! - Aktualizacja gradientowa stosuje przycinanie normy L2 (`MAX_GRAD_NORM`) oraz atomowy rollback
 //!   w przypadku wykrycia wartości niefinitywnych.
-//! - Krystalizacja wag na dysku jest atomowa (plik tymczasowy + `sync_all` + `rename`)
-//!   i zabezpieczona pieczęcią SHA-256 + HMAC-SHA256 (weryfikowaną w czasie stałym).
+//! - Wagi i pieczęć używają osobnych atomowych zapisów. Przed zatwierdzeniem stanu
+//!   w pamięci konsolidator odczytuje oba pliki i weryfikuje SHA-256 oraz HMAC-SHA256.
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -345,6 +345,7 @@ pub struct EwcSleepConsolidator {
     fisher_diag: Vec<f32>,
     pub ewc_lambda: f32,
     surprise_queue: Vec<SurpriseRecord>,
+    consolidation_in_progress: bool,
     pub completed_cycles: u64,
     pub total_assimilated: u64,
     pub last_report: Option<EwcSleepReport>,
@@ -369,6 +370,7 @@ impl EwcSleepConsolidator {
             fisher_diag: vec![0.0f32; TOTAL_PARAMS],
             ewc_lambda: safe_lambda,
             surprise_queue: Vec::new(),
+            consolidation_in_progress: false,
             completed_cycles: 0,
             total_assimilated: 0,
             last_report: None,
@@ -420,6 +422,10 @@ impl EwcSleepConsolidator {
             timestamp_unix: unix_timestamp_secs(),
         };
 
+        Ok(self.enqueue_surprise(record))
+    }
+
+    fn enqueue_surprise(&mut self, record: SurpriseRecord) -> bool {
         if self.surprise_queue.len() >= MAX_SURPRISE_QUEUE {
             // Ochrona przed OOM/DoS: zastąp pozycję o najmniejszym zaskoczeniu, jeśli nowa jest ważniejsza
             if let Some((min_idx, min_item)) = self
@@ -430,14 +436,14 @@ impl EwcSleepConsolidator {
             {
                 if record.surprise > min_item.surprise {
                     self.surprise_queue[min_idx] = record;
-                    return Ok(true);
+                    return true;
                 }
             }
-            return Ok(false);
+            return false;
         }
 
         self.surprise_queue.push(record);
-        Ok(true)
+        true
     }
 
     /// Estymuje diagonalną macierz informacyjną Fishera na próbkach bazowych i kotwiczy wagi `theta*`.
@@ -547,7 +553,7 @@ impl EwcSleepConsolidator {
                 pruned_weights: 0,
                 ewc_saturation: self.compute_ewc_saturation(),
                 weights_sha256: weights.sha256_hex(),
-                seal_verified: true,
+                seal_verified: false,
                 profile: *profile,
             };
             self.last_report = Some(report.clone());
@@ -667,7 +673,7 @@ impl EwcSleepConsolidator {
             pruned_weights,
             ewc_saturation,
             weights_sha256: weights.sha256_hex(),
-            seal_verified: true,
+            seal_verified: false,
             profile: *profile,
         };
         self.last_report = Some(report.clone());
@@ -682,57 +688,114 @@ impl EwcSleepConsolidator {
         profile: SleepProfile,
         seal_key: [u8; 32],
     ) -> Result<EwcSleepReport, String> {
-        let mut guard = consolidator.lock().await;
-        if guard.surprise_queue.is_empty() {
-            let dummy = if weights_path.is_file() {
-                fs::read(&weights_path)
-                    .ok()
-                    .and_then(|b| MlpWeights::from_bytes(&b).ok())
-                    .unwrap_or_else(MlpWeights::deterministic_baseline)
-            } else {
-                MlpWeights::deterministic_baseline()
-            };
-            let mut w = dummy;
-            return guard.consolidate_weights(&mut w, &profile);
-        }
+        // The worker owns both the batch and its completion, even if the caller stops awaiting it.
+        tokio::task::spawn_blocking(move || {
+            let (mut working, batch) = {
+                let mut guard = consolidator.blocking_lock();
+                if guard.consolidation_in_progress {
+                    return Err("Konsolidacja EWC już trwa.".into());
+                }
+                if guard.surprise_queue.is_empty() {
+                    let mut preview = guard.clone();
+                    drop(guard);
+                    let mut weights = MlpWeights::deterministic_baseline();
+                    return preview.consolidate_weights(&mut weights, &profile);
+                }
 
-        // Wyjmujemy stan roboczy pod krótką blokadą i liczymy poza wątkami async Tokio
-        let mut working = guard.clone();
-        drop(guard);
-
-        let path_clone = weights_path.clone();
-        let (updated_consolidator, report) = tokio::task::spawn_blocking(move || {
-            let (mut weights, original_size) = if path_clone.is_file() {
-                let raw = fs::read(&path_clone)
-                    .map_err(|e| format!("Błąd odczytu pliku wag przed snem EWC: {}", e))?;
-                let len = raw.len();
-                let w = MlpWeights::from_bytes(&raw)?;
-                (w, len)
-            } else {
-                (MlpWeights::deterministic_baseline(), 1_024_000)
+                guard.consolidation_in_progress = true;
+                let batch = std::mem::take(&mut guard.surprise_queue);
+                let mut working = guard.clone();
+                working.surprise_queue.clone_from(&batch);
+                (working, batch)
             };
 
-            let mut report = working.consolidate_weights(&mut weights, &profile)?;
-            if let Some(parent) = path_clone.parent()
-                && !parent.as_os_str().is_empty()
-            {
-                let _ = fs::create_dir_all(parent);
+            let result = working.consolidate_and_verify_file(&weights_path, &profile, &seal_key);
+            let mut guard = consolidator.blocking_lock();
+            guard.consolidation_in_progress = false;
+            match result {
+                Ok(mut report) => {
+                    report.remaining_queue = guard.surprise_queue.len();
+                    guard.anchor_weights = working.anchor_weights;
+                    guard.fisher_diag = working.fisher_diag;
+                    guard.completed_cycles = working.completed_cycles;
+                    guard.total_assimilated = working.total_assimilated;
+                    guard.last_report = Some(report.clone());
+                    Ok(report)
+                }
+                Err(error) => {
+                    let arrived = std::mem::replace(&mut guard.surprise_queue, batch);
+                    for record in arrived {
+                        guard.enqueue_surprise(record);
+                    }
+                    Err(error)
+                }
             }
-            let seal =
-                save_sealed_weights(&path_clone, &weights, original_size, &report, &seal_key)?;
-            report.seal_verified = verify_sealed_weights(&path_clone, &seal, &seal_key).is_ok();
-            Ok::<(EwcSleepConsolidator, EwcSleepReport), String>((working, report))
         })
         .await
-        .map_err(|e| format!("Błąd wątku roboczego snu EWC: {}", e))??;
+        .map_err(|e| format!("Błąd wątku roboczego snu EWC: {}", e))?
+    }
 
-        // Scalenie zaktualizowanego stanu Fishera, liczników i ewentualnych nowych anomalii z fazy czuwania
-        let mut guard = consolidator.lock().await;
-        let newly_arrived = std::mem::take(&mut guard.surprise_queue);
-        *guard = updated_consolidator;
-        for rec in newly_arrived {
-            let _ = guard.record_surprise(rec.id, rec.surprise, rec.metadata, &rec.vector);
+    fn consolidate_and_verify_file(
+        &mut self,
+        weights_path: &Path,
+        profile: &SleepProfile,
+        seal_key: &[u8; 32],
+    ) -> Result<EwcSleepReport, String> {
+        if weights_path
+            .file_name()
+            .is_some_and(|n| n.to_string_lossy().ends_with(".ewc.bin"))
+        {
+            let base = weights_path.with_extension("").with_extension("");
+            let (_, bytes) = load_projection(&base)?;
+            let mut weights = MlpWeights::from_bytes(&bytes)?;
+            let mut report = self.consolidate_weights(&mut weights, profile)?;
+            let bytes = weights.to_bytes(REQUIRED_WEIGHT_BYTES);
+            // A fresh wrapped key travels with its generation in the same atomic publication.
+            let mut generation_key = [0u8; 32];
+            rand::RngCore::try_fill_bytes(&mut rand::rngs::OsRng, &mut generation_key)
+                .map_err(|e| format!("Błąd generatora klucza EWC: {e}"))?;
+            let manifest = ProtectedCheckpointManifest {
+                seal: make_weight_seal(&bytes, &report, &generation_key),
+                wrapped_key: crate::native_security::protect_secret(&generation_key)?,
+            };
+            let mut checkpoint = bytes;
+            checkpoint.extend(serde_json::to_vec(&manifest).map_err(|e| e.to_string())?);
+            let path = checkpoint_path(weights_path);
+            // Verify the native vault round trip before replacing the last usable generation.
+            decode_protected_checkpoint(&checkpoint)?;
+            atomic_write_file(&path, &checkpoint)?;
+            read_protected_checkpoint(&path)?;
+            report.seal_verified = true;
+            return Ok(report);
         }
+        let stored_seal = read_weight_seal(weights_path)?;
+        let (mut weights, original_size) = match fs::read(weights_path) {
+            Ok(raw) => {
+                let weights = if let Some(seal) = stored_seal {
+                    verify_sealed_bytes(&raw, &seal, seal_key)?
+                } else {
+                    MlpWeights::from_bytes(&raw)?
+                };
+                (weights, raw.len())
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound && stored_seal.is_none() => {
+                (MlpWeights::deterministic_baseline(), 1_024_000)
+            }
+            Err(error) => return Err(format!("Błąd odczytu pliku wag przed snem EWC: {error}")),
+        };
+
+        let mut report = self.consolidate_weights(&mut weights, profile)?;
+        if let Some(parent) = weights_path
+            .parent()
+            .filter(|path| !path.as_os_str().is_empty())
+        {
+            fs::create_dir_all(parent)
+                .map_err(|error| format!("Nie można utworzyć katalogu wag EWC: {error}"))?;
+        }
+        save_sealed_weights(weights_path, &weights, original_size, &report, seal_key)?;
+        let seal = read_weight_seal(weights_path)?.ok_or("Brak zapisanej pieczęci EWC.")?;
+        verify_sealed_weights(weights_path, &seal, seal_key)?;
+        report.seal_verified = true;
         Ok(report)
     }
 }
@@ -746,6 +809,22 @@ pub fn save_sealed_weights(
     seal_key: &[u8; 32],
 ) -> Result<WeightIntegritySeal, String> {
     let bytes = weights.to_bytes(min_file_size);
+    let seal = make_weight_seal(&bytes, report, seal_key);
+    atomic_write_file(weights_path, &bytes)?;
+
+    let seal_path = seal_manifest_path(weights_path);
+    let manifest_bytes = serde_json::to_vec_pretty(&seal)
+        .map_err(|e| format!("Błąd serializacji pieczęci EWC: {}", e))?;
+    atomic_write_file(&seal_path, &manifest_bytes)?;
+
+    Ok(seal)
+}
+
+fn make_weight_seal(
+    bytes: &[u8],
+    report: &EwcSleepReport,
+    seal_key: &[u8; 32],
+) -> WeightIntegritySeal {
     let weights_sha256 = sha256_hex_bytes(&bytes[..REQUIRED_WEIGHT_BYTES]);
     let timestamp_unix = unix_timestamp_secs();
 
@@ -760,7 +839,7 @@ pub fn save_sealed_weights(
     );
     let hmac_seal_hex = hex_encode(&hmac_sha256(seal_key, seal_payload.as_bytes()));
 
-    let seal = WeightIntegritySeal {
+    WeightIntegritySeal {
         version: SEAL_FORMAT_VERSION,
         cycle: report.cycle,
         timestamp_unix,
@@ -768,21 +847,32 @@ pub fn save_sealed_weights(
         hmac_seal_hex,
         ewc_saturation: report.ewc_saturation,
         assimilated_count: report.assimilated_count,
-    };
-
-    atomic_write_file(weights_path, &bytes)?;
-
-    let seal_path = seal_manifest_path(weights_path);
-    let manifest_bytes = serde_json::to_vec_pretty(&seal)
-        .map_err(|e| format!("Błąd serializacji pieczęci EWC: {}", e))?;
-    atomic_write_file(&seal_path, &manifest_bytes)?;
-
-    Ok(seal)
+    }
 }
 
 /// Weryfikuje integralność pliku wag względem pieczęci kryptograficznej (fail-closed).
 pub fn verify_sealed_weights(
     weights_path: &Path,
+    seal: &WeightIntegritySeal,
+    seal_key: &[u8; 32],
+) -> Result<MlpWeights, String> {
+    let raw =
+        fs::read(weights_path).map_err(|e| format!("Błąd odczytu zapieczętowanych wag: {}", e))?;
+    verify_sealed_bytes(&raw, seal, seal_key)
+}
+
+fn read_weight_seal(weights_path: &Path) -> Result<Option<WeightIntegritySeal>, String> {
+    match fs::read(seal_manifest_path(weights_path)) {
+        Ok(contents) => serde_json::from_slice(&contents)
+            .map(Some)
+            .map_err(|error| format!("Nieprawidłowa pieczęć EWC: {error}")),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(format!("Nie można odczytać pieczęci EWC: {error}")),
+    }
+}
+
+fn verify_sealed_bytes(
+    raw: &[u8],
     seal: &WeightIntegritySeal,
     seal_key: &[u8; 32],
 ) -> Result<MlpWeights, String> {
@@ -793,9 +883,7 @@ pub fn verify_sealed_weights(
         ));
     }
 
-    let raw =
-        fs::read(weights_path).map_err(|e| format!("Błąd odczytu zapieczętowanych wag: {}", e))?;
-    let weights = MlpWeights::from_bytes(&raw)?;
+    let weights = MlpWeights::from_bytes(raw)?;
     let actual_sha = sha256_hex_bytes(&raw[..REQUIRED_WEIGHT_BYTES]);
 
     if !constant_time_eq(actual_sha.as_bytes(), seal.weights_sha256.as_bytes()) {
@@ -824,6 +912,104 @@ pub fn verify_sealed_weights(
     Ok(weights)
 }
 
+pub fn snapshot_path(base: &Path) -> PathBuf {
+    let mut path = base.as_os_str().to_owned();
+    path.push(".ewc.bin");
+    path.into()
+}
+
+fn read_projection(path: &Path, require_seal: bool) -> Result<Vec<u8>, String> {
+    let raw = fs::read(path).map_err(|error| format!("Błąd odczytu wag {path:?}: {error}"))?;
+    if let Some(seal) = read_weight_seal(path)? {
+        verify_sealed_bytes(
+            &raw,
+            &seal,
+            &derive_session_seal_key(&path.to_string_lossy()),
+        )?;
+    } else if require_seal {
+        return Err(format!("Brak pieczęci wag {path:?}"));
+    } else {
+        MlpWeights::from_bytes(&raw)?;
+    }
+    Ok(raw)
+}
+
+pub fn load_projection(base: &Path) -> Result<(PathBuf, Vec<u8>), String> {
+    let snapshot = snapshot_path(base);
+    let checkpoint = checkpoint_path(&snapshot);
+    if checkpoint.try_exists().map_err(|e| e.to_string())? {
+        let bytes = read_protected_checkpoint(&checkpoint)?;
+        return Ok((checkpoint, bytes));
+    }
+    let checkpoint = snapshot.with_added_extension("checkpoint");
+    if checkpoint.try_exists().map_err(|e| e.to_string())? {
+        let bytes = read_checkpoint(
+            &checkpoint,
+            &derive_session_seal_key(&snapshot.to_string_lossy()),
+        )?;
+        return Ok((checkpoint, bytes));
+    }
+    if snapshot.try_exists().map_err(|e| e.to_string())?
+        || seal_manifest_path(&snapshot)
+            .try_exists()
+            .map_err(|e| e.to_string())?
+    {
+        let bytes = read_projection(&snapshot, true)?;
+        Ok((snapshot, bytes))
+    } else {
+        Ok((base.to_owned(), read_projection(base, false)?))
+    }
+}
+
+pub fn checkpoint_path(snapshot: &Path) -> PathBuf {
+    snapshot.with_added_extension("checkpoint.v2")
+}
+
+#[derive(Serialize, Deserialize)]
+struct ProtectedCheckpointManifest {
+    seal: WeightIntegritySeal,
+    wrapped_key: Vec<u8>,
+}
+
+fn decode_protected_checkpoint(bytes: &[u8]) -> Result<Vec<u8>, String> {
+    let manifest = bytes
+        .get(REQUIRED_WEIGHT_BYTES..)
+        .ok_or("Niekompletne wagi EWC")?;
+    let manifest: ProtectedCheckpointManifest = serde_json::from_slice(manifest)
+        .map_err(|e| format!("Błędny chroniony manifest EWC: {e}"))?;
+    let key: [u8; 32] = crate::native_security::unprotect_secret(&manifest.wrapped_key)?
+        .try_into()
+        .map_err(|_| "Nieprawidłowa długość klucza EWC")?;
+    let weights = &bytes[..REQUIRED_WEIGHT_BYTES];
+    verify_sealed_bytes(weights, &manifest.seal, &key)?;
+    Ok(weights.to_vec())
+}
+
+fn read_protected_checkpoint(path: &Path) -> Result<Vec<u8>, String> {
+    use std::io::Read;
+    const LIMIT: usize = REQUIRED_WEIGHT_BYTES + 64 * 1024;
+    let file = File::open(path).map_err(|e| e.to_string())?;
+    let mut bytes = Vec::new();
+    file.take((LIMIT + 1) as u64)
+        .read_to_end(&mut bytes)
+        .map_err(|e| e.to_string())?;
+    if bytes.len() > LIMIT {
+        return Err("Przekroczony rozmiar chronionego checkpointu EWC".into());
+    }
+    decode_protected_checkpoint(&bytes)
+}
+
+fn read_checkpoint(path: &Path, key: &[u8; 32]) -> Result<Vec<u8>, String> {
+    let mut bytes = fs::read(path).map_err(|e| e.to_string())?;
+    let manifest = bytes
+        .get(REQUIRED_WEIGHT_BYTES..)
+        .ok_or("Niekompletne wagi EWC")?;
+    let seal = serde_json::from_slice(manifest).map_err(|e| format!("Błędny manifest EWC: {e}"))?;
+    bytes.truncate(REQUIRED_WEIGHT_BYTES);
+    verify_sealed_bytes(&bytes, &seal, key)?;
+    Ok(bytes)
+}
+
 /// Wyznacza ścieżkę pliku manifestu pieczęci dla danego pliku wag.
 pub fn seal_manifest_path(weights_path: &Path) -> PathBuf {
     let mut os = weights_path.as_os_str().to_os_string();
@@ -831,7 +1017,7 @@ pub fn seal_manifest_path(weights_path: &Path) -> PathBuf {
     PathBuf::from(os)
 }
 
-/// Wyprowadza deterministyczny klucz pieczęci dla sesji z użyciem natywnego sejfu lub kontekstu maszyny.
+/// Deterministyczny klucz zgodności dla wcześniejszych plików wag.
 pub fn derive_session_seal_key(context: &str) -> [u8; 32] {
     let mut hasher = Sha256::new();
     hasher.update(b"BLYSKAWICA_V11_EWC_SEAL_KEY_V1:");
@@ -869,7 +1055,7 @@ fn atomic_write_file(path: &Path, data: &[u8]) -> Result<(), String> {
     );
     let tmp_path = path.with_file_name(tmp_name);
 
-    let mut file = File::create(&tmp_path)
+    let mut file = File::create_new(&tmp_path)
         .map_err(|e| format!("Błąd tworzenia pliku tymczasowego {:?}: {}", tmp_path, e))?;
     file.write_all(data)
         .map_err(|e| format!("Błąd zapisu pliku tymczasowego {:?}: {}", tmp_path, e))?;
@@ -877,6 +1063,10 @@ fn atomic_write_file(path: &Path, data: &[u8]) -> Result<(), String> {
         .map_err(|e| format!("Błąd synchronizacji dyskowej {:?}: {}", tmp_path, e))?;
     drop(file);
 
+    #[cfg(test)]
+    if std::env::var_os("BLYSK_TEST_STOP_BEFORE_EWC_RENAME").as_deref() == Some(path.as_os_str()) {
+        std::process::exit(71);
+    }
     if let Err(err) = fs::rename(&tmp_path, path) {
         let _ = fs::remove_file(&tmp_path);
         return Err(format!(
@@ -951,6 +1141,117 @@ fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
 mod tests {
     use super::*;
     use crate::local_inference::LocalInferenceEngine;
+
+    #[test]
+    fn legacy_checkpoint_migrates_and_damaged_protected_key_stops_loading() {
+        let root = std::env::temp_dir().join(format!("blysk-key-{:016x}", rand::random::<u64>()));
+        fs::create_dir(&root).unwrap();
+        let base = root.join("weights.bin");
+        let snapshot = snapshot_path(&base);
+        let legacy_path = snapshot.with_added_extension("checkpoint");
+        let legacy_key = derive_session_seal_key(&snapshot.to_string_lossy());
+        let mut weights = MlpWeights::deterministic_baseline();
+        let mut worker = EwcSleepConsolidator::default();
+        worker
+            .record_surprise(1, 0.9, "legacy", &[0.3; INPUT_DIM])
+            .unwrap();
+        let report = worker
+            .consolidate_weights(&mut weights, &SleepProfile::default())
+            .unwrap();
+        let mut legacy = weights.to_bytes(REQUIRED_WEIGHT_BYTES);
+        let seal = make_weight_seal(&legacy, &report, &legacy_key);
+        legacy.extend(serde_json::to_vec(&seal).unwrap());
+        fs::write(&legacy_path, &legacy).unwrap();
+        assert_eq!(
+            load_projection(&base).unwrap().1,
+            legacy[..REQUIRED_WEIGHT_BYTES]
+        );
+
+        worker
+            .record_surprise(2, 0.95, "migration", &[0.7; INPUT_DIM])
+            .unwrap();
+        worker
+            .consolidate_and_verify_file(&snapshot, &SleepProfile::default(), &legacy_key)
+            .unwrap();
+        let (published, _) = load_projection(&base).unwrap();
+        assert_eq!(published, checkpoint_path(&snapshot));
+        assert_eq!(fs::read(legacy_path).unwrap(), legacy);
+        let saved = fs::read(&published).unwrap();
+        let mut manifest: ProtectedCheckpointManifest =
+            serde_json::from_slice(&saved[REQUIRED_WEIGHT_BYTES..]).unwrap();
+        assert!(
+            verify_sealed_bytes(&saved[..REQUIRED_WEIGHT_BYTES], &manifest.seal, &legacy_key)
+                .is_err()
+        );
+        manifest.wrapped_key = crate::native_security::protect_secret(&[0; 32]).unwrap();
+        let mut changed = saved[..REQUIRED_WEIGHT_BYTES].to_vec();
+        changed.extend(serde_json::to_vec(&manifest).unwrap());
+        fs::write(&published, changed).unwrap();
+        assert!(load_projection(&base).is_err());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn interrupted_checkpoint_keeps_last_published_projection() {
+        const CHILD_BASE: &str = "BLYSK_TEST_EWC_CHILD_BASE";
+        if let Some(base) = std::env::var_os(CHILD_BASE) {
+            let snapshot = snapshot_path(Path::new(&base));
+            let mut worker = EwcSleepConsolidator::default();
+            worker
+                .record_surprise(2, 0.95, "second", &[0.8; INPUT_DIM])
+                .unwrap();
+            worker
+                .consolidate_and_verify_file(
+                    &snapshot,
+                    &SleepProfile::default(),
+                    &derive_session_seal_key(&snapshot.to_string_lossy()),
+                )
+                .unwrap();
+            return;
+        }
+
+        let root = std::env::temp_dir().join(format!("blysk-crash-{:016x}", rand::random::<u64>()));
+        fs::create_dir(&root).unwrap();
+        let base = root.join("weights.bin");
+        let snapshot = snapshot_path(&base);
+        let checkpoint = checkpoint_path(&snapshot);
+        let baseline = MlpWeights::deterministic_baseline();
+        fs::write(&base, baseline.to_bytes(REQUIRED_WEIGHT_BYTES)).unwrap();
+        let mut first = EwcSleepConsolidator::default();
+        first
+            .record_surprise(1, 0.9, "first", &[0.3; INPUT_DIM])
+            .unwrap();
+        first
+            .consolidate_and_verify_file(
+                &snapshot,
+                &SleepProfile::default(),
+                &derive_session_seal_key(&snapshot.to_string_lossy()),
+            )
+            .unwrap();
+        let previous = load_projection(&base).unwrap().1;
+        assert_ne!(previous, baseline.to_bytes(REQUIRED_WEIGHT_BYTES));
+        for interrupt in [true, false] {
+            let mut child = std::process::Command::new(std::env::current_exe().unwrap());
+            child
+                .args([
+                    "--exact",
+                    "ewc_sleep::tests::interrupted_checkpoint_keeps_last_published_projection",
+                ])
+                .env(CHILD_BASE, &base);
+            if interrupt {
+                child.env("BLYSK_TEST_STOP_BEFORE_EWC_RENAME", &checkpoint);
+            }
+            let status = child.status().unwrap();
+            if interrupt {
+                assert_eq!(status.code(), Some(71));
+                assert_eq!(load_projection(&base).unwrap().1, previous);
+            } else {
+                assert!(status.success());
+                assert_ne!(load_projection(&base).unwrap().1, previous);
+            }
+        }
+        fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn sleep_profile_matches_python_neurochemistry_contract() {
@@ -1186,6 +1487,43 @@ mod tests {
         assert_eq!(report.assimilated_count, 1);
         assert!(report.seal_verified);
         assert!(seal_manifest_path(&weights_path).is_file());
+
+        let second = EwcSleepConsolidator::consolidate_file_async(
+            consolidator.clone(),
+            weights_path.clone(),
+            SleepProfile::default(),
+            key,
+        )
+        .await
+        .unwrap();
+        assert_eq!(second.assimilated_count, 0);
+        assert_eq!(second.cycle, 1);
+        assert_eq!(consolidator.lock().await.total_assimilated, 1);
+
+        // A failed read after an accepted cycle must preserve the queue and the prior report.
+        let mut tampered = fs::read(&weights_path).unwrap();
+        tampered[16] ^= 1;
+        fs::write(&weights_path, &tampered).unwrap();
+        consolidator
+            .lock()
+            .await
+            .record_surprise(43, 0.8, "retry", &[0.5; INPUT_DIM])
+            .unwrap();
+        assert!(
+            EwcSleepConsolidator::consolidate_file_async(
+                consolidator.clone(),
+                weights_path.clone(),
+                SleepProfile::default(),
+                key,
+            )
+            .await
+            .is_err()
+        );
+        let guard = consolidator.lock().await;
+        assert_eq!(guard.queue_len(), 1);
+        assert_eq!(guard.total_assimilated, 1);
+        assert!(guard.last_report.as_ref().unwrap().seal_verified);
+        assert_eq!(fs::read(&weights_path).unwrap(), tampered);
 
         let _ = fs::remove_dir_all(&temp_dir);
     }

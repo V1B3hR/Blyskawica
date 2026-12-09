@@ -75,10 +75,11 @@ class TestSQLiteMigration(unittest.TestCase):
         # 2. Reset db_manager with our temp database path
         db_file = self.memory_dir_path / "blyskawica_memory.db"
         import blyskawica_app.backend.main as main_mod
-        main_mod.db_manager = BlyskawicaDatabase(db_file)
+        db = BlyskawicaDatabase(db_file)
 
         # 3. Load user memory
-        loaded_memory = load_user_memory()
+        with patch.object(main_mod, "db_manager", db):
+            loaded_memory = load_user_memory()
 
         # Verify the returned dict matches legacy data
         self.assertEqual(loaded_memory["fingerprint"]["username"], "Andrzej")
@@ -89,8 +90,37 @@ class TestSQLiteMigration(unittest.TestCase):
         self.assertTrue((self.memory_dir_path / "user_identity.json_old").exists())
 
         # Verify the data was written to the SQLite database
-        metadata_blob = main_mod.db_manager.get_metadata("user_identity")
+        metadata_blob = db.get_metadata("user_identity")
         self.assertIsNotNone(metadata_blob)
+
+    def test_startup_leaves_unreadable_identity_in_place(self):
+        from blyskawica_app.backend import main
+
+        db = main.BlyskawicaDatabase(self.memory_dir_path / "identity.db")
+        unreadable = b"unreadable identity"
+        db.set_metadata("user_identity", unreadable)
+        with (
+            patch.object(main, "db_manager", db),
+            patch.object(main, "decrypt_dpapi", side_effect=OSError("cannot open")),
+            patch.object(main, "save_user_memory") as save,
+        ):
+            main.initialize_user_memory()
+        self.assertEqual(db.get_metadata("user_identity"), unreadable)
+        save.assert_not_called()
+
+    def test_failed_encryption_preserves_previous_identity(self):
+        from blyskawica_app.backend import main
+
+        db = main.BlyskawicaDatabase(self.memory_dir_path / "identity.db")
+        previous = b'{"fingerprint": {"username": "test"}, "last_seen": "original"}'
+        db.set_metadata("user_identity", previous)
+        with (
+            patch.object(main, "db_manager", db),
+            patch.object(main, "encrypt_dpapi", side_effect=OSError("cannot protect")),
+        ):
+            memory = main.initialize_user_memory()
+        self.assertEqual(memory["last_seen"], "original")
+        self.assertEqual(db.get_metadata("user_identity"), previous)
 
     def test_cognitive_snapshots_sqlite(self):
         """Test saving and listing cognitive snapshots in SQLite."""

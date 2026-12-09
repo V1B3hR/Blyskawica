@@ -6,12 +6,9 @@ pamięci i tożsamości Błyskawicy oraz generowanie unikalnego odcisku sprzęto
 
 from __future__ import annotations
 
-import logging
 import os
 import sys
 import uuid
-
-logger = logging.getLogger("DPAPI")
 
 
 def get_user_fingerprint() -> dict[str, str]:
@@ -52,8 +49,7 @@ if sys.platform == 'win32':
             ctypes.windll.kernel32.LocalFree(p_data_out.pbData)
             return result
         except Exception as e:
-            logger.error(f"DPAPI Encryption error: {e}")
-            return data
+            raise OSError("Nie można zaszyfrować danych tożsamości przez DPAPI") from e
 
     def decrypt_dpapi(data: bytes) -> bytes:
         """Odszyfrowuje dane binarne przy użyciu DPAPI."""
@@ -75,8 +71,7 @@ if sys.platform == 'win32':
             ctypes.windll.kernel32.LocalFree(p_data_out.pbData)
             return result
         except Exception as e:
-            logger.debug(f"DPAPI Decryption error: {e}")
-            return data
+            raise OSError("Nie można odszyfrować danych tożsamości przez DPAPI") from e
 else:
     def encrypt_dpapi(data: bytes) -> bytes:
         """Fallback szyfrowania dla środowisk bez Windows DPAPI."""

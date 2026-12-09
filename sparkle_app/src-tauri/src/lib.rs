@@ -1,7 +1,8 @@
+use blyskawica_core::nethical_gateway::{ActionCategory, ProposedAction, VerificationProof};
 use blyskawica_core::state_manager::{BlyskawicaEngine, StateCommand};
 use blyskawica_core::vector_index::{IndexLease, SparkleVectorIndex};
 use std::collections::BTreeSet;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::sync::Mutex;
@@ -10,6 +11,11 @@ use tauri::{AppHandle, Emitter, Manager, State};
 use tokio::sync::mpsc;
 
 mod chat_autosave;
+mod workspace;
+
+use workspace::{
+    resolve_existing_ancestor, resolve_workspace_paths, resolve_workspace_relative_path,
+};
 
 #[derive(Default)]
 struct GenerationGate {
@@ -169,61 +175,6 @@ fn connector_registry_json(
         "consent_scope": "Zgody obowiązują wyłącznie w bieżącej sesji aplikacji i są kasowane po wyłączeniu trybu online.",
         "connectors": connectors,
     })
-}
-
-fn is_inside_workspace(path: &Path, workspace: &Path) -> bool {
-    let workspace_canon = match workspace.canonicalize() {
-        Ok(w) => w,
-        Err(_) => return false,
-    };
-
-    let mut existing_ancestor = path;
-    loop {
-        match existing_ancestor.symlink_metadata() {
-            Ok(_) => {
-                return existing_ancestor
-                    .canonicalize()
-                    .map(|canonical| canonical.starts_with(&workspace_canon))
-                    .unwrap_or(false);
-            }
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                let Some(parent) = existing_ancestor.parent() else {
-                    return false;
-                };
-                existing_ancestor = parent;
-            }
-            Err(_) => return false,
-        }
-    }
-}
-
-/// Resolves a path supplied by an IPC caller only when it stays within the
-/// configured workspace.  Keeping this check next to the canonicalisation
-/// logic prevents individual commands from accidentally reintroducing a
-/// traversal bypass.
-fn resolve_workspace_relative_path(
-    workspace: &Path,
-    relative_path: &str,
-) -> Result<PathBuf, String> {
-    let relative = Path::new(relative_path);
-    if relative.is_absolute()
-        || relative.has_root()
-        || relative.components().any(|component| {
-            matches!(
-                component,
-                Component::Prefix(_) | Component::RootDir | Component::ParentDir
-            )
-        })
-    {
-        return Err("Dozwolone są wyłącznie ścieżki względne do katalogu roboczego.".to_string());
-    }
-
-    let target = workspace.join(relative);
-    if !is_inside_workspace(&target, workspace) {
-        return Err("Ścieżka wykracza poza dozwolony katalog roboczy.".to_string());
-    }
-
-    Ok(target)
 }
 
 fn require_permission_level(actual: u8, required: u8, operation: &str) -> Result<(), String> {
@@ -1230,7 +1181,7 @@ fn get_data_inventory(
             "class": "R0",
             "label": "Odtwarzalne artefakty aplikacji",
             "location": app_storage_location(&mock_weights_path),
-            "protection": "Nie zawiera danych użytkownika; generowane przez runtime.",
+            "protection": "Czyszczenie dopuszcza tylko standardowe wagi początkowe bez manifestu EWC.",
             "retention": "Ręczne czyszczenie po L2 i natywnym potwierdzeniu; bez polityki czasowej.",
             "size_bytes": weights_size_bytes,
             "size_is_complete": weights_size_is_complete,
@@ -1308,11 +1259,33 @@ fn clear_recreatable_runtime_artifacts(
     }
 
     let mock_weights_path = app_runtime_data_dir(&app).join("mock_weights.bin");
-    if remove_regular_file(&mock_weights_path)? {
+    if remove_recreatable_weights(&mock_weights_path)? {
         Ok("Usunięto odtwarzalny artefakt runtime.".to_string())
     } else {
         Ok("Brak odtwarzalnego artefaktu do usunięcia.".to_string())
     }
+}
+
+fn remove_recreatable_weights(path: &Path) -> Result<bool, String> {
+    if blyskawica_core::ewc_sleep::seal_manifest_path(path)
+        .try_exists()
+        .map_err(|e| e.to_string())?
+    {
+        return Err("Plik zawiera historyczne wagi EWC i podlega ochronie.".into());
+    }
+    if path.try_exists().map_err(|e| e.to_string())? {
+        let baseline =
+            blyskawica_core::ewc_sleep::MlpWeights::deterministic_baseline().to_bytes(1_024_000);
+        if std::fs::symlink_metadata(path)
+            .map_err(|e| e.to_string())?
+            .len()
+            != baseline.len() as u64
+            || std::fs::read(path).map_err(|e| e.to_string())? != baseline
+        {
+            return Err("Tylko standardowe wagi początkowe można usunąć jako odtwarzalne.".into());
+        }
+    }
+    remove_regular_file(path)
 }
 
 #[tauri::command]
@@ -1359,7 +1332,7 @@ fn export_derived_runtime_memory(
     require_permission_level(permission_level, 2, "eksport pamięci pochodnej runtime")?;
 
     let export_relative_path = workspace_export_relative_path("derived-memory");
-    let destination = resolve_workspace_relative_path(&workspace_path, &export_relative_path)?;
+    resolve_workspace_relative_path(&workspace_path, &export_relative_path)?;
     let message = "Wyeksportować indeks, kolejkę, automatycznie zapisaną historię rozmów i ich kopie do workspace? Eksport zawiera jawny tekst i nie jest dodatkowo szyfrowany.";
     if !show_confirm_dialog(message, "Eksport pamięci SPARKLE") {
         return Err("Operacja anulowana przez użytkownika.".to_string());
@@ -1375,6 +1348,7 @@ fn export_derived_runtime_memory(
     let app_data_dir = app_runtime_data_dir(&app);
     ensure_index_lease(&mut inner, &app_data_dir)?;
     let source = app_data_dir.join("db");
+    let destination = resolve_workspace_relative_path(&workspace_path, &export_relative_path)?;
     if copy_storage_directory(&source, &destination)? {
         Ok(format!(
             "Wyeksportowano pamięć pochodną do '{}'.",
@@ -1413,29 +1387,46 @@ fn execute_system_action(
     args: serde_json::Value,
     state: State<'_, AppState>,
 ) -> Result<String, String> {
-    let inner = state.0.lock().unwrap();
-    if inner.permission_level < 3 {
-        return Err(
-            "Brak uprawnień. Ta operacja wymaga Poziomu 3 (Pełna Suwerenność).".to_string(),
-        );
+    require_permission_level(
+        state.0.lock().unwrap().permission_level,
+        3,
+        "akcja systemowa",
+    )?;
+    if !matches!(action.as_str(), "set_wallpaper" | "create_folder") {
+        return Err(format!("Nieznana akcja systemowa: {}", action));
     }
+    let path_arg = args
+        .get("path")
+        .and_then(|value| value.as_str())
+        .filter(|path| !path.trim().is_empty())
+        .ok_or("Brak ścieżki akcji systemowej.")?;
+    if Path::new(path_arg)
+        .components()
+        .any(|part| part == std::path::Component::ParentDir)
+    {
+        return Err("Ścieżka akcji systemowej zawiera odwołanie do katalogu nadrzędnego.".into());
+    }
+    let target = std::path::absolute(path_arg)
+        .map_err(|error| format!("Nie można ustalić ścieżki akcji: {error}"))?;
+    let path = resolve_existing_ancestor(&target)?;
 
     let msg = format!(
-        "Błyskawica żąda wykonania akcji systemowej: '{}' z parametrami: {}.\nCzy wyrażasz zgodę?",
-        action, args
+        "Błyskawica żąda wykonania akcji systemowej '{}' na ścieżce '{}'.\nCzy wyrażasz zgodę?",
+        action,
+        path.display()
     );
     let title = "Potwierdzenie Akcji Systemowej - Błyskawica";
     if !show_confirm_dialog(&msg, title) {
         return Err("Operacja anulowana przez użytkownika.".to_string());
     }
+    if resolve_existing_ancestor(&target)? != path {
+        return Err("Cel akcji systemowej zmienił się podczas potwierdzania.".into());
+    }
+    let mut inner = state.0.lock().unwrap();
+    authorize_nethical(&mut inner, ActionCategory::SystemAction, &path, true, true)?;
 
     match action.as_str() {
         "set_wallpaper" => {
-            let path_str = args
-                .get("path")
-                .and_then(|v| v.as_str())
-                .ok_or_else(|| "Brak ścieżki do obrazu".to_string())?;
-            let path = PathBuf::from(path_str);
             if !path.exists() {
                 return Err(format!("Plik obrazu nie istnieje: {:?}", path));
             }
@@ -1558,11 +1549,6 @@ fn execute_system_action(
             }
         }
         "create_folder" => {
-            let path_str = args
-                .get("path")
-                .and_then(|v| v.as_str())
-                .ok_or_else(|| "Brak ścieżki do folderu".to_string())?;
-            let path = PathBuf::from(path_str);
             std::fs::create_dir_all(&path).map_err(|e| format!("Błąd tworzenia folderu: {}", e))?;
             Ok(format!("Folder {:?} został pomyślnie utworzony.", path))
         }
@@ -1612,8 +1598,16 @@ async fn write_workspace_file(
     content: String,
     state: State<'_, AppState>,
 ) -> Result<String, String> {
+    write_workspace_document(&state.0, &path, &content).await
+}
+
+async fn write_workspace_document(
+    state: &Mutex<AppStateInner>,
+    path: &str,
+    content: &str,
+) -> Result<String, String> {
     let (permission_level, workspace_path) = {
-        let inner = state.0.lock().unwrap();
+        let inner = state.lock().unwrap();
         (inner.permission_level, inner.workspace_path.clone())
     };
 
@@ -1625,7 +1619,14 @@ async fn write_workspace_file(
         return Err("Zablokowano: Plik przekracza bezpieczny limit zapisu (10 MB).".to_string());
     }
 
-    let absolute_path = resolve_workspace_relative_path(&workspace_path, &path)?;
+    let (_, absolute_path) = resolve_workspace_paths(&workspace_path, path)?;
+    authorize_nethical(
+        &mut state.lock().unwrap(),
+        ActionCategory::WriteWorkspace,
+        &absolute_path,
+        false,
+        true,
+    )?;
 
     if let Some(parent) = absolute_path.parent() {
         tokio::fs::create_dir_all(parent)
@@ -1633,7 +1634,10 @@ async fn write_workspace_file(
             .map_err(|e| format!("Błąd tworzenia katalogu pliku: {}", e))?;
     }
 
-    let absolute_path = resolve_workspace_relative_path(&workspace_path, &path)?;
+    let (_, resolved_after_creation) = resolve_workspace_paths(&workspace_path, path)?;
+    if resolved_after_creation != absolute_path {
+        return Err("Cel zapisu zmienił się podczas tworzenia katalogu.".into());
+    }
 
     tokio::fs::write(&absolute_path, content)
         .await
@@ -1649,7 +1653,7 @@ async fn delete_workspace_file(path: String, state: State<'_, AppState>) -> Resu
     };
     require_permission_level(permission_level, 2, "usunięcie pliku workspace")?;
 
-    let absolute_path = resolve_workspace_relative_path(&workspace_path, &path)?;
+    let (absolute_path, confirmed_target) = resolve_workspace_paths(&workspace_path, &path)?;
     let metadata = tokio::fs::symlink_metadata(&absolute_path)
         .await
         .map_err(|error| format!("Nie można odczytać metadanych pliku: {error}"))?;
@@ -1667,7 +1671,18 @@ async fn delete_workspace_file(path: String, state: State<'_, AppState>) -> Resu
         return Err("Operacja anulowana przez użytkownika.".to_string());
     }
 
-    tokio::fs::remove_file(&absolute_path)
+    let (_, resolved_target) = resolve_workspace_paths(&workspace_path, &path)?;
+    if resolved_target != confirmed_target {
+        return Err("Cel usunięcia zmienił się podczas potwierdzania.".into());
+    }
+    authorize_nethical(
+        &mut *state.0.lock().unwrap(),
+        ActionCategory::DeleteWorkspace,
+        &resolved_target,
+        true,
+        false,
+    )?;
+    tokio::fs::remove_file(&resolved_target)
         .await
         .map_err(|error| format!("Nie można usunąć pliku workspace: {error}"))?;
     Ok(format!("Usunięto plik '{}' z workspace.", path))
@@ -1741,7 +1756,14 @@ async fn export_logs(logs: String, state: State<'_, AppState>) -> Result<String,
         return Err("Zablokowano: Rozmiar logów przekracza bezpieczny limit (5 MB).".to_string());
     }
 
-    let log_path = workspace_path.join("sparkle_app_activity.log");
+    let (_, log_path) = resolve_workspace_paths(&workspace_path, "sparkle_app_activity.log")?;
+    authorize_nethical(
+        &mut *state.0.lock().unwrap(),
+        ActionCategory::WriteWorkspace,
+        &log_path,
+        false,
+        true,
+    )?;
 
     let time_secs = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -1888,6 +1910,7 @@ fn export_vault_secret(
         return Err("Operacja anulowana przez użytkownika.".to_string());
     }
 
+    let destination = resolve_workspace_relative_path(&workspace_path, &export_relative_path)?;
     let parent = destination
         .parent()
         .ok_or_else(|| "Nie można ustalić katalogu eksportu.".to_string())?;
@@ -2106,10 +2129,7 @@ async fn run_native_expert_inference(
         return Err("Wektor wejściowy zawiera wartości nieliczbowe (NaN / Inf).".to_string());
     }
     let weights_path = app_runtime_data_dir(&app_handle).join("mock_weights.bin");
-    if !weights_path.exists() {
-        return Err("Plik wag mock_weights.bin nie istnieje w danych aplikacji.".to_string());
-    }
-    let data = std::fs::read(&weights_path).map_err(|e| format!("Błąd odczytu wag: {}", e))?;
+    let (_, data) = blyskawica_core::ewc_sleep::load_projection(&weights_path)?;
     let engine = blyskawica_core::local_inference::LocalInferenceEngine::load_cpu(&data)?;
 
     let mut padded_input = input;
@@ -2317,10 +2337,17 @@ fn dispatch_async_deep_sleep(
 
 #[tauri::command]
 fn trigger_async_deep_sleep(state: State<'_, AppState>) -> Result<String, String> {
-    let inner = state
+    let mut inner = state
         .0
         .lock()
         .map_err(|_| "Blokada aplikacji jest uszkodzona".to_string())?;
+    authorize_nethical(
+        &mut inner,
+        ActionCategory::WeightConsolidation,
+        Path::new("mock_weights.bin"),
+        false,
+        true,
+    )?;
     dispatch_async_deep_sleep(inner.permission_level, inner.tx.as_ref())
 }
 
@@ -2339,9 +2366,9 @@ fn get_ewc_sleep_status(state: State<'_, AppState>) -> Result<serde_json::Value,
 
 #[tauri::command]
 fn verify_action_ethics(
-    action: blyskawica_core::nethical_gateway::ProposedAction,
+    action: ProposedAction,
     state: State<'_, AppState>,
-) -> Result<blyskawica_core::nethical_gateway::VerificationProof, String> {
+) -> Result<VerificationProof, String> {
     let mut inner = state
         .0
         .lock()
@@ -2356,6 +2383,32 @@ fn verify_action_ethics(
         .evaluate_action(&enforced_action, Some(&neuro)))
 }
 
+fn authorize_nethical(
+    inner: &mut AppStateInner,
+    category: ActionCategory,
+    target: &Path,
+    user_confirmed: bool,
+    reversible: bool,
+) -> Result<(), String> {
+    let mut action = ProposedAction::new(
+        "Lightning IPC",
+        category,
+        target.to_string_lossy(),
+        inner.permission_level,
+    );
+    action.online_mode_enabled = inner.online_mode;
+    action.user_consented = user_confirmed;
+    action.reversible = reversible;
+    let proof = inner
+        .nethical_gateway
+        .evaluate_action(&action, Some(&inner.current_neurochemistry));
+    if proof.is_authorized() {
+        Ok(())
+    } else {
+        Err(proof.summary)
+    }
+}
+
 #[tauri::command]
 fn get_nethical_gateway_summary(state: State<'_, AppState>) -> Result<serde_json::Value, String> {
     let inner = state
@@ -2365,11 +2418,9 @@ fn get_nethical_gateway_summary(state: State<'_, AppState>) -> Result<serde_json
     Ok(inner.nethical_gateway.stats_summary())
 }
 
-#[cfg_attr(mobile, tauri::mobile_entry_point)]
-pub fn run() {
-    let builder = tauri::Builder::default()
-        .plugin(tauri_plugin_opener::init())
-        .manage(AppState(Mutex::new(AppStateInner {
+impl Default for AppStateInner {
+    fn default() -> Self {
+        Self {
             tx: None,
             permission_level: 1, // Sandbox by default; workspace access requires consent
             online_mode: false,
@@ -2391,7 +2442,15 @@ pub fn run() {
             quantum_bridge: blyskawica_core::quantum_core::QuantumEntanglementBridge::new(),
             last_ewc_sleep_report: None,
             nethical_gateway: blyskawica_core::nethical_gateway::NethicalFormalGateway::new(),
-        })))
+        }
+    }
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    let builder = tauri::Builder::default()
+        .plugin(tauri_plugin_opener::init())
+        .manage(AppState(Mutex::new(AppStateInner::default())))
         .invoke_handler(tauri::generate_handler![
             start_engine,
             stop_engine,
@@ -2447,46 +2506,28 @@ pub fn run() {
             let state = app.state::<AppState>();
             let mut inner = state.0.lock().unwrap();
 
-            // Dynamic workspace resolution: use local repo dir if valid, else standalone bundle dir, else fallback to app_data_dir
             let app_data_dir = app_runtime_data_dir(app.handle());
-            let current_dir = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
-
-            if current_dir.join("adaptiveneuralnetwork").exists()
-                || current_dir.join("blyskawica_core").exists()
-                || current_dir.join("model").exists()
+            #[cfg(not(feature = "ui-smoke-isolation"))]
             {
-                inner.workspace_path = current_dir;
-            } else if let Ok(exe_path) = std::env::current_exe() {
-                if let Some(exe_dir) = exe_path.parent() {
-                    if exe_dir.join("model").exists() {
-                        inner.workspace_path = exe_dir.to_path_buf();
-                    } else if let Some(parent) = exe_dir.parent().and_then(|p| p.parent()) {
-                        if parent.join("model").exists() {
-                            inner.workspace_path = parent.to_path_buf();
-                        } else {
-                            let _ = std::fs::create_dir_all(&app_data_dir);
-                            inner.workspace_path = app_data_dir.clone();
-                        }
-                    } else {
-                        let _ = std::fs::create_dir_all(&app_data_dir);
-                        inner.workspace_path = app_data_dir.clone();
-                    }
-                } else {
-                    let _ = std::fs::create_dir_all(&app_data_dir);
-                    inner.workspace_path = app_data_dir.clone();
-                }
-            } else {
-                let _ = std::fs::create_dir_all(&app_data_dir);
-                inner.workspace_path = app_data_dir.clone();
+                let current_dir = std::env::current_dir().ok();
+                let executable = std::env::current_exe().ok();
+                inner.workspace_path = workspace::select_workspace(
+                    &app_data_dir,
+                    current_dir.as_deref(),
+                    executable.as_deref().and_then(Path::parent),
+                )?;
             }
             #[cfg(feature = "ui-smoke-isolation")]
             {
-                inner.workspace_path = smoke_root().join("workspace");
-                std::fs::create_dir_all(&inner.workspace_path)?;
+                inner.workspace_path = workspace::select_workspace(&app_data_dir, None, None)?;
             }
             println!("📂 [SPARKLE App]: Working directory set to: {:?}", inner.workspace_path);
 
-            let workspace = inner.workspace_path.clone();
+            let legacy_root = if inner.workspace_path.starts_with(app_data_dir.canonicalize()?) {
+                app_data_dir
+            } else {
+                inner.workspace_path.clone()
+            };
             let app_dir = app.path().resource_dir().unwrap_or_default();
 
             let sidecar_name = if cfg!(target_os = "windows") {
@@ -2513,7 +2554,7 @@ pub fn run() {
                 println!("🚀 [Tauri Setup]: Włączono zgodny sidecar deweloperski ({:?}). Uruchamianie w tle z dynamicznym sekretem...", sidecar_path);
 
                 let mut cmd = std::process::Command::new(&sidecar_path);
-                cmd.env("SPARKLE_WORKSPACE", &workspace)
+                cmd.env("SPARKLE_WORKSPACE", &legacy_root)
                    .env("SPARKLE_SHELL_SECRET", &dynamic_secret)
                    .stdout(std::process::Stdio::null())
                     .stderr(std::process::Stdio::null());
@@ -2619,6 +2660,37 @@ mod tests {
     use std::fs;
     use std::path::Path;
     use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[tokio::test]
+    async fn workspace_write_preserves_nethical_protected_file() {
+        let unique = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!("lightning-nethical-workspace-{unique}"));
+        fs::create_dir(&root).unwrap();
+        let root = root.canonicalize().unwrap();
+        let protected = root.join("soul.rs");
+        fs::write(&protected, "original").unwrap();
+
+        let state = super::Mutex::new(super::AppStateInner {
+            permission_level: 2,
+            workspace_path: root.clone(),
+            ..super::AppStateInner::default()
+        });
+        let result = super::write_workspace_document(&state, "soul.rs", "replacement").await;
+        assert!(result.unwrap_err().contains("L23"));
+        assert_eq!(fs::read_to_string(protected).unwrap(), "original");
+
+        super::write_workspace_document(&state, "notes/draft..md", "approved")
+            .await
+            .unwrap();
+        assert_eq!(
+            fs::read_to_string(root.join("notes/draft..md")).unwrap(),
+            "approved"
+        );
+        fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn cancellation_reaches_busy_worker_and_next_request_is_independent() {
@@ -2865,6 +2937,9 @@ mod tests {
         let workspace =
             std::env::temp_dir().join(format!("blyskawica-workspace-path-test-{unique}"));
         fs::create_dir_all(&workspace).expect("test workspace should be created");
+        let workspace = workspace
+            .canonicalize()
+            .expect("test workspace should resolve");
         let allowed = workspace.join("allowed.txt");
         fs::write(&allowed, "ok").expect("test file should be created");
 
@@ -2971,6 +3046,18 @@ mod tests {
         let file_path = directory.join("mock_weights.bin");
         fs::write(&file_path, [1_u8]).expect("test file should be created");
 
+        assert!(super::remove_recreatable_weights(&file_path).is_err());
+        assert_eq!(fs::read(&file_path).unwrap(), [1_u8]);
+        let baseline =
+            blyskawica_core::ewc_sleep::MlpWeights::deterministic_baseline().to_bytes(1_024_000);
+        fs::write(&file_path, baseline).unwrap();
+        let seal = blyskawica_core::ewc_sleep::seal_manifest_path(&file_path);
+        fs::write(&seal, b"legacy").unwrap();
+        assert!(super::remove_recreatable_weights(&file_path).is_err());
+        assert!(file_path.is_file());
+        fs::remove_file(seal).unwrap();
+        assert!(super::remove_recreatable_weights(&file_path).unwrap());
+        fs::write(&file_path, [1_u8]).unwrap();
         assert!(remove_regular_file(&file_path).expect("regular file should be removable"));
         assert!(!remove_regular_file(&file_path).expect("missing file should be harmless"));
         assert!(remove_regular_file(&directory).is_err());
@@ -3097,6 +3184,7 @@ mod tests {
         // 4. Workspace path boundaries
         let test_file = workspace.join("notes.txt");
         fs::write(&test_file, b"test content").unwrap();
+        let workspace = workspace.canonicalize().unwrap();
         assert!(resolve_workspace_relative_path(&workspace, "notes.txt").is_ok());
         assert!(resolve_workspace_relative_path(&workspace, "../notes.txt").is_err());
         assert!(resolve_workspace_relative_path(&workspace, "subdir/../../outside.txt").is_err());

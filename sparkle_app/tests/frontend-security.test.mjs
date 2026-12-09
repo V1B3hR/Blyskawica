@@ -138,7 +138,7 @@ test("workspace deletion remains path-bounded, permission-gated, and confirmed",
 
   assert.match(
     rustSource,
-    /async fn delete_workspace_file[\s\S]*?require_permission_level\(permission_level, 2,[\s\S]*?resolve_workspace_relative_path[\s\S]*?show_confirm_dialog/s,
+    /async fn delete_workspace_file[\s\S]*?require_permission_level\(permission_level, 2,[\s\S]*?resolve_workspace_paths[\s\S]*?show_confirm_dialog[\s\S]*?authorize_nethical[\s\S]*?remove_file/s,
   );
 });
 

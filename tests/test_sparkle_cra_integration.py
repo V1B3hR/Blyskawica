@@ -178,10 +178,11 @@ class TestSparkleBackend(unittest.TestCase):
         bly_main.permission_level = 2
 
         # Retrieve startup token for authentication
-        token_response = self.client.get(
-            "/api/auth/token",
-            headers={"X-Internal-Request": "sparkle-tauri-shell"}
-        )
+        with mock.patch.dict("os.environ", {"SPARKLE_SHELL_SECRET": "cra-test-secret"}):
+            token_response = self.client.get(
+                "/api/auth/token",
+                headers={"X-Internal-Request": "cra-test-secret"}
+            )
         self.assertEqual(token_response.status_code, 200)
         token = token_response.json().get("token")
 

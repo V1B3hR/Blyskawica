@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import logging
 import sqlite3
+from contextlib import closing
 from pathlib import Path
 from typing import Any
 
@@ -66,33 +67,18 @@ class BlyskawicaDatabase:
 
     def get_metadata(self, key: str) -> bytes | None:
         """Pobiera zaszyfrowane lub surowe metadane dla danego klucza."""
-        conn = None
-        try:
-            conn = self._get_connection()
-            cursor = conn.cursor()
-            cursor.execute("SELECT value FROM user_metadata WHERE key = ?", (key,))
-            row = cursor.fetchone()
-            return row[0] if row else None
-        except Exception as e:
-            logger.error(f"Błąd odczytu metadata {key} z SQLite: {e}")
-            return None
-        finally:
-            if conn:
-                conn.close()
+        with closing(self._get_connection()) as conn:
+            row = conn.execute("SELECT value FROM user_metadata WHERE key = ?", (key,)).fetchone()
+            if row is None:
+                return None
+            if not isinstance(row[0], bytes):
+                raise ValueError(f"Nieprawidłowy format metadanych SQLite: {key}")
+            return row[0]
 
     def set_metadata(self, key: str, value: bytes) -> None:
         """Zapisuje metadane pod zadanym kluczem."""
-        conn = None
-        try:
-            conn = self._get_connection()
-            cursor = conn.cursor()
-            cursor.execute("INSERT OR REPLACE INTO user_metadata (key, value) VALUES (?, ?)", (key, value))
-            conn.commit()
-        except Exception as e:
-            logger.error(f"Błąd zapisu metadata {key} do SQLite: {e}")
-        finally:
-            if conn:
-                conn.close()
+        with closing(self._get_connection()) as conn, conn:
+            conn.execute("INSERT OR REPLACE INTO user_metadata (key, value) VALUES (?, ?)", (key, value))
 
     def add_snapshot(self, timestamp: str, version: str, data_json: str) -> None:
         """Dodaje migawkę kognitywną do historii."""

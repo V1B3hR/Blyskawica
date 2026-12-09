@@ -53,14 +53,30 @@ class TestAPISecurity(unittest.TestCase):
 
     def test_get_token(self):
         """Test that the auth token endpoint returns the correct token"""
-        response = self.client.get(
-            "/api/auth/token",
-            headers={"X-Internal-Request": "sparkle-tauri-shell"}
-        )
+        with patch.dict(os.environ, {"SPARKLE_SHELL_SECRET": "api-test-secret"}):
+            response = self.client.get(
+                "/api/auth/token",
+                headers={"X-Internal-Request": "api-test-secret"}
+            )
         self.assertEqual(response.status_code, 200)
         data = response.json()
         self.assertIn("token", data)
         self.assertEqual(data["token"], STARTUP_TOKEN)
+
+    def test_shell_secret_required_even_in_test_process(self):
+        with patch.dict(os.environ):
+            os.environ.pop("SPARKLE_SHELL_SECRET", None)
+            response = self.client.get("/api/auth/token")
+        self.assertEqual(response.status_code, 403)
+        self.assertIn("Brak skonfigurowanego sekretu", response.json()["detail"])
+
+    def test_retired_backup_does_not_create_snapshot(self):
+        with patch("blyskawica_app.backend.immortality.ImmortalityProtocol.backup_soul") as backup:
+            response = self.client.post(
+                "/api/cloud/backup", headers={"X-Blyskawica-Token": STARTUP_TOKEN}
+            )
+        self.assertEqual(response.status_code, 410)
+        backup.assert_not_called()
 
     def test_permission_level_unauthorized(self):
         """Test that setting permission level without a valid token fails"""

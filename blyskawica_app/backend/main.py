@@ -22,7 +22,7 @@ from typing import Any
 
 import psutil
 import torch
-from fastapi import FastAPI, File, Form, Header, Query, UploadFile
+from fastapi import FastAPI, File, Form, Header, HTTPException, Query, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -251,17 +251,11 @@ async def get_auth_token(x_internal: str = Header(None, alias="X-Internal-Reques
     import hmac
     expected_header = os.environ.get("SPARKLE_SHELL_SECRET")
     if not expected_header:
-        # W trybie testów jednostkowych dopuszczaj mockowany nagłówek testowy
-        if "PYTEST_CURRENT_TEST" in os.environ or "unittest" in sys.modules:
-            expected_header = "sparkle-tauri-shell"
-        else:
-            from fastapi import HTTPException
-            raise HTTPException(
-                status_code=403,
-                detail="Brak skonfigurowanego sekretu powłoki SPARKLE_SHELL_SECRET w środowisku."
-            )
+        raise HTTPException(
+            status_code=403,
+            detail="Brak skonfigurowanego sekretu powłoki SPARKLE_SHELL_SECRET w środowisku."
+        )
     if not x_internal or not hmac.compare_digest(x_internal.encode("utf-8"), expected_header.encode("utf-8")):
-        from fastapi import HTTPException
         raise HTTPException(status_code=403, detail="Dostęp zabroniony. Token sesji dostępny wyłącznie dla autoryzowanej powłoki Sparkle.")
     return {"token": STARTUP_TOKEN}
 
@@ -274,53 +268,43 @@ async def get_vibe_telemetry() -> dict[str, Any]:
 from blyskawica_app.backend.dpapi import decrypt_dpapi, encrypt_dpapi, get_user_fingerprint
 
 
+def decode_user_memory(raw: bytes) -> dict[str, Any]:
+    # Older profiles may contain plain JSON bytes in either storage location.
+    payload = raw if raw.lstrip().startswith(b"{") else decrypt_dpapi(raw)
+    memory = json.loads(payload.decode("utf-8"))
+    fingerprint = memory.get("fingerprint") if isinstance(memory, dict) else None
+    if not isinstance(fingerprint, dict) or not isinstance(fingerprint.get("username"), str):
+        raise ValueError("Nieprawidłowa struktura danych tożsamości")
+    return memory
+
+
 def load_user_memory() -> dict[str, Any]:
-    # 1. Spróbuj odczytać z SQLite
     if db_manager:
         encrypted_data = db_manager.get_metadata("user_identity")
-        if encrypted_data:
-            try:
-                decrypted_data = decrypt_dpapi(encrypted_data)
-                return json.loads(decrypted_data.decode('utf-8'))
-            except Exception as e:
-                try:
-                    return json.loads(encrypted_data.decode('utf-8'))
-                except Exception:
-                    log_system(f"Błąd deszyfrowania tożsamości z bazy: {e}", "warning")
+        if encrypted_data is not None:
+            return decode_user_memory(encrypted_data)
 
-    # 2. Migracja/Fallback: Odczyt ze starego pliku JSON
     path = MEMORY_DIR / "user_identity.json"
-    if path.exists():
+    try:
+        raw = path.read_bytes()
+    except FileNotFoundError:
+        return default_user_memory()
+
+    memory = decode_user_memory(raw)
+    if db_manager:
         try:
-            with open(path, 'rb') as f:
-                encrypted_data = f.read()
-            decrypted_data = decrypt_dpapi(encrypted_data)
-            memory = json.loads(decrypted_data.decode('utf-8'))
-        except Exception:
-            try:
-                with open(path, encoding='utf-8') as f:
-                    memory = json.load(f)
-            except Exception as e:
-                log_system(f"Błąd odczytu tożsamości z pliku: {e}", "warning")
-                memory = None
+            raw_json = json.dumps(memory, indent=4, ensure_ascii=False)
+            db_manager.set_metadata("user_identity", encrypt_dpapi(raw_json.encode("utf-8")))
+            archive = path.with_suffix(".json_old")
+            if not archive.exists():
+                path.rename(archive)
+            log_system("Pomyślnie zmigrowano tożsamość z pliku JSON do bazy SQLite.", "info")
+        except (OSError, sqlite3.Error) as error:
+            log_system(f"Błąd migracji tożsamości do bazy: {error}", "error")
+    return memory
 
-        if memory:
-            if db_manager:
-                try:
-                    raw_json = json.dumps(memory, indent=4, ensure_ascii=False)
-                    encrypted = encrypt_dpapi(raw_json.encode('utf-8'))
-                    db_manager.set_metadata("user_identity", encrypted)
-                    if path.exists():
-                        # Usunięcie lub zmiana nazwy starego pliku
-                        try:
-                            path.rename(path.with_suffix(".json_old"))
-                        except Exception:
-                            pass
-                    log_system("Pomyślnie zmigrowano tożsamość z pliku JSON do bazy SQLite.", "info")
-                except Exception as me:
-                    log_system(f"Błąd migracji tożsamości do bazy: {me}", "error")
-            return memory
 
+def default_user_memory() -> dict[str, Any]:
     return {
         "fingerprint": get_user_fingerprint(),
         "first_contact": str(datetime.now()),
@@ -330,9 +314,9 @@ def load_user_memory() -> dict[str, Any]:
     }
 
 def save_user_memory(memory: dict[str, Any]) -> None:
-    memory["last_seen"] = str(datetime.now())
+    last_seen = str(datetime.now())
     try:
-        raw_json = json.dumps(memory, indent=4, ensure_ascii=False)
+        raw_json = json.dumps({**memory, "last_seen": last_seen}, indent=4, ensure_ascii=False)
         encrypted = encrypt_dpapi(raw_json.encode('utf-8'))
         if db_manager:
             db_manager.set_metadata("user_identity", encrypted)
@@ -340,13 +324,23 @@ def save_user_memory(memory: dict[str, Any]) -> None:
             path = MEMORY_DIR / "user_identity.json"
             with open(path, 'wb') as f:
                 f.write(encrypted)
-    except Exception as e:
-        log_system(f"Błąd zapisu tożsamości do SQLite: {e}", "error")
+        memory["last_seen"] = last_seen
+    except (OSError, sqlite3.Error) as error:
+        log_system(f"Błąd zapisu tożsamości: {error}", "error")
+
+
+def initialize_user_memory() -> dict[str, Any]:
+    try:
+        memory = load_user_memory()
+    except (ValueError, OSError, sqlite3.Error) as error:
+        log_system(f"Tożsamość wymaga odzyskania. Zachowano dotychczasowy zapis: {error}", "error")
+        return default_user_memory()
+    save_user_memory(memory)
+    return memory
 
 # Initialize Błyskawica's Core & Identity
 init_blyskawica_db()
-user_memory = load_user_memory()
-save_user_memory(user_memory)
+user_memory = initialize_user_memory()
 
 if (
     CORE_AVAILABLE
@@ -376,36 +370,6 @@ else:
     agent_honeypot = None
     memory_ledger = None
 
-# Try to import Immortality Protocol
-try:
-    backend_dir = Path(__file__).resolve().parent
-    if str(backend_dir) not in sys.path:
-        sys.path.append(str(backend_dir))
-    if str(BASE_DIR) not in sys.path:
-        sys.path.append(str(BASE_DIR))
-
-    try:
-        from blyskawica_app.backend.immortality import ImmortalityProtocol
-    except (ImportError, ValueError) as relative_err:
-        # If relative import fails because of no parent package (e.g. run directly as script), try absolute
-        try:
-            from .immortality import ImmortalityProtocol
-        except (ImportError, ValueError):
-            try:
-                from immortality import ImmortalityProtocol  # type: ignore[import-not-found]
-            except ModuleNotFoundError as dep_err:
-                if "pydrive2" in str(dep_err) or "dotenv" in str(dep_err):
-                    raise dep_err
-                raise relative_err
-
-    immortality_system = ImmortalityProtocol(str(BASE_DIR.parent))
-except ModuleNotFoundError as e:
-    print(f"Immortality protocol missing dependency: {e}")
-    immortality_system = None
-except Exception as e:
-    print(f"Immortality protocol import error: {e}")
-    immortality_system = None
-
 # Background "Life in the Net" simulation
 internet_awareness = {"latest_pulse": "Oczekiwanie...", "context": {}}
 
@@ -415,7 +379,6 @@ chat_history: list[dict] = []
 
 async def blyskawica_life_loop() -> None:
     """Background task simulating Błyskawica's life in the network."""
-    loop_counter = 0
     while True:
         if env_manager:
             try:
@@ -424,13 +387,6 @@ async def blyskawica_life_loop() -> None:
                 internet_awareness["latest_pulse"] = f"Asymiluję puls sieci ({datetime.now().strftime('%H:%M:%S')})"
             except Exception as e:
                 logging.debug(f"Life loop signal fetch failed: {e}")
-
-        # Co 60 minut uruchom Protokół Nieśmiertelności (60 obiegów po 60 sekund)
-        loop_counter += 1
-        if loop_counter >= 60:
-            if immortality_system:
-                immortality_system.backup_soul()
-            loop_counter = 0
 
         # Background Bidynamic Processing (Fast Lane Simulation)
         if time_manager:
@@ -948,16 +904,10 @@ async def chat_with_blyskawica(message: str = Form(...)) -> Any:
 
 @app.post("/api/cloud/backup")
 async def trigger_manual_backup() -> Any:
-    if not immortality_system:
-        return JSONResponse(status_code=500, content={"status": "error", "message": "Protokół Nieśmiertelności nie został załadowany."})
-
-    result = immortality_system.backup_soul()
-    if result == "local_only":
-        return {"status": "success", "message": "Utworzono lokalny Snapshot Duszy (Brak autoryzacji Google Drive)."}
-    elif result:
-        return {"status": "success", "message": "Zsynchronizowano Duszę Błyskawicy z chmurą Google Drive."}
-    else:
-        return JSONResponse(status_code=500, content={"status": "error", "message": "Błąd podczas synchronizacji z chmurą."})
+    return JSONResponse(
+        status_code=410,
+        content={"status": "error", "message": "Tworzenie kopii danych sidecara zostało wycofane."},
+    )
 
 @app.get("/api/internet/search")
 async def search_internet(query: str) -> dict[str, Any]:

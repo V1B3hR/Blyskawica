@@ -41,7 +41,8 @@ Frontend Tauri ma politykę CSP bez wpisów `localhost` i zewnętrznych hostów.
 | Klasa | Endpointy FastAPI | Decyzja |
 |---|---|---|
 | funkcje desktopowe już pokryte przez Rust | status, chat, poziom uprawnień, pliki IDE, zapis, logi, akcje systemowe | utrzymać tylko jako kompatybilność do czasu wycofania frontendu HTTP; nie rozszerzać |
-| opcjonalne łączniki online | `/api/internet/search`, `/api/cloud/backup`, auto-docking Nethical, integracje Ollama/TTS | przenieść dopiero do jawnego rejestru łączników ONL-01; legacy auto-docking Nethical jest domyślnie wyłączony i wymaga `BLYSKAWICA_ENABLE_NETHICAL_AUTO_DOCK=1/true` |
+| opcjonalne łączniki online | `/api/internet/search`, auto-docking Nethical, integracje Ollama/TTS | przenieść dopiero do jawnego rejestru łączników ONL-01; legacy auto-docking Nethical jest domyślnie wyłączony i wymaga `BLYSKAWICA_ENABLE_NETHICAL_AUTO_DOCK=1/true` |
+| wycofany backup | `/api/cloud/backup` | zwraca HTTP 410. Sidecar nie uruchamia okresowego kopiowania tożsamości ani połączenia z Drive |
 | narzędzia rozwojowe lub badawcze | analiza kodu, krystalizacja ONNX, trening i symulacje | pozostawić w Python toolchain albo zaprojektować osobny kontrakt CLI/API |
 | wejście danych użytkownika | upload mediów | legacy endpoint wymaga tokenu sesyjnego i ma tymczasowy limit 25 MiB; ponownie zaprojektować w Rust po klasyfikacji danych i polityce retencji PRIV-01 |
 

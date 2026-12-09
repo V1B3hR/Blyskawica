@@ -16,40 +16,15 @@ async fn main() {
 
     // 1. Tworzenie próbnego pliku wag (mock_weights.bin) z niezerowymi wagami projekcji
     let weights_path = PathBuf::from("mock_weights.bin");
-    println!(
-        "💾 [SETUP]: Generowanie mock_weights.bin o rozmiarze 1MB z aktywnymi wagami projekcji..."
-    );
-    let mut file = File::create(&weights_path).expect("Nie udało się utworzyć mock_weights.bin");
-
-    let mut weights = vec![0.0f32; 16576];
-    // Inicjalizacja Layer 1 (128 * 64) - przekładnia diagonalna
-    for h in 0..64 {
-        weights[h * 128 + h * 2] = 0.5f32;
+    match File::create_new(&weights_path) {
+        Ok(mut file) => {
+            let weights = blyskawica_core::ewc_sleep::MlpWeights::deterministic_baseline();
+            file.write_all(&weights.to_bytes(1_024_000))
+                .expect("Błąd zapisu wag początkowych");
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+        Err(error) => panic!("Błąd inicjalizacji wag: {error}"),
     }
-    // Biases Layer 1 (64)
-    for h in 0..64 {
-        weights[128 * 64 + h] = 0.01f32;
-    }
-    // Inicjalizacja Layer 2 (64 * 128) - przekładnia diagonalna wsteczna
-    let l2_offset = 128 * 64 + 64;
-    for o in 0..128 {
-        let h = (o / 2).min(63);
-        weights[l2_offset + o * 64 + h] = 0.5f32;
-    }
-    // Biases Layer 2 (128)
-    let l2_bias_offset = l2_offset + 64 * 128;
-    for o in 0..128 {
-        weights[l2_bias_offset + o] = 0.005f32;
-    }
-
-    let mut byte_data = Vec::with_capacity(1_024_000);
-    for &w in &weights {
-        byte_data.extend_from_slice(&w.to_le_bytes());
-    }
-    byte_data.resize(1_024_000, 0u8); // Dopełnienie do 1 MB
-    file.write_all(&byte_data)
-        .expect("Nie udało się zapisać danych do pliku wag");
-    println!("💾 [SETUP]: Plik mock_weights.bin zainicjalizowany z aktywnymi wagami.");
 
     // 2. Inicjalizacja HNSW (Faza 2: Lokalna Baza Wektorowa)
     let dimension = 128;

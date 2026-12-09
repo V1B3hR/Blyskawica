@@ -24,6 +24,10 @@ Bramka realizuje deterministyczną weryfikację formalną w czystym Ruście (bez
 | `AXIOM_L23_CRYPTOGRAPHIC_IDENTITY_SEAL` | Prawo 23 | Zabrania modyfikacji `.vault_master.key`, `soul_vault.dat`, `.ewc.seal.json`, `soul.rs` i `nethical_gateway.rs`. |
 | `AXIOM_L25_BOUNDED_GOVERNANCE` | Prawo 25 | Odrzuca eskalacje spoza zakresu L1–L3 oraz wiąże werdykt skrótem `SHA-256` (`proof_hash_sha256`). |
 
-## 2. Gwarancja Nieobejścia przez Frontend (IPC)
+## 2. Decyzje wygenerowane przez backend
 
-Komenda `verify_action_ethics` w `sparkle_app/src-tauri/src/lib.rs` **nadpisuje** pola `permission_level` i `online_mode_enabled` rzeczywistym stanem backendu `AppStateInner` przed wywołaniem `evaluate_action`, dzięki czemu WebView nie może sfałszować swoich uprawnień w żądaniu IPC.
+Komenda `verify_action_ethics` jest diagnostyką. Weryfikator pobiera poziom uprawnień i tryb online z `AppStateInner`. Pozostałe pola opisu w tej komendzie pochodzą od wywołującego.
+
+Zapis i usuwanie pliku w edytorze, eksport logów, akcje systemowe i ręczne zlecenie snu EWC budują własny opis akcji w Rust. Wykonawcy używają bieżących uprawnień. Operacje plikowe sprawdzają rzeczywistą ścieżkę po rozwiązaniu dowiązań, a usuwanie pliku i akcja systemowa pobierają zgodę z natywnego dialogu. Odmowa przerywa operację przed zapisem, usunięciem, uruchomieniem akcji lub wysłaniem komendy do kolejki.
+
+Ocena obejmuje te wykonawce i m.in. ochronę plików tożsamości. Osobnego połączenia z bramką wymagają inne ścieżki, w tym działanie automatyczne w silniku oraz łączniki. Ręczne zlecenie EWC sprawdza operację IPC. Ocena pochodzenia obserwacji przed modyfikacją wag pozostaje zadaniem dla rdzenia.
