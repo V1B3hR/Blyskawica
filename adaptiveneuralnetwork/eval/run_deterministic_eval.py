@@ -12,6 +12,8 @@ This script ensures reproducible evaluation by:
 import argparse
 import json
 import sys
+from contextlib import nullcontext
+from dataclasses import asdict
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -118,29 +120,26 @@ def load_model_and_data(
     from adaptiveneuralnetwork.api.config import AdaptiveConfig
     from adaptiveneuralnetwork.api.model import AdaptiveModel
 
-    # Load model
-    if Path(model_path).exists():
-        # Load from checkpoint
-        checkpoint = torch.load(model_path, map_location=device)
+    if not Path(model_path).is_file():
+        raise FileNotFoundError(f"Model checkpoint not found: {model_path}")
+    # Older local checkpoints serialized this configuration dataclass.
+    safe_globals = getattr(torch.serialization, "safe_globals", None)
+    with safe_globals([AdaptiveConfig]) if safe_globals else nullcontext():
+        checkpoint = torch.load(model_path, map_location=device, weights_only=True)
+    if checkpoint.get("format_version", 1) != 1:
+        raise ValueError("Unsupported checkpoint format version")
+    stored_config = checkpoint.get("config", {})
+    if isinstance(stored_config, AdaptiveConfig):
+        stored_config = asdict(stored_config)
+    config = AdaptiveConfig(**{**stored_config, "device": str(device)})
+    model = AdaptiveModel(config)
+    state = checkpoint.get("model_state_dict", checkpoint.get("state_dict", checkpoint))
+    if "dynamics.workspace.working_memory" in state:
+        from adaptiveneuralnetwork.central_nervous_system.workspace import GlobalWorkspace
 
-        if "config" in checkpoint:
-            config = checkpoint["config"]
-        else:
-            # Default config
-            config = AdaptiveConfig()
-
-        model = AdaptiveModel(config)
-
-        if "model_state_dict" in checkpoint:
-            model.load_state_dict(checkpoint["model_state_dict"])
-        elif "state_dict" in checkpoint:
-            model.load_state_dict(checkpoint["state_dict"])
-        else:
-            model.load_state_dict(checkpoint)
-    else:
-        # Create new model for testing
-        config = AdaptiveConfig()
-        model = AdaptiveModel(config)
+        _, threads, capacity, _ = state["dynamics.workspace.working_memory"].shape
+        model.dynamics.workspace = GlobalWorkspace(config.hidden_dim, threads, capacity)
+    model.load_state_dict(state)
 
     model = model.to(device)
     model.eval()
@@ -151,7 +150,8 @@ def load_model_and_data(
 
         transform = transforms.Compose([
             transforms.ToTensor(),
-            transforms.Normalize((0.1307,), (0.3081,))
+            transforms.Normalize((0.1307,), (0.3081,)),
+            torch.flatten,
         ])
 
         test_dataset = datasets.MNIST(

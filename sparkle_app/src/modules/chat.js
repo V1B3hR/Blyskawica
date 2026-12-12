@@ -11,10 +11,9 @@ import { dialogForModel } from './chat-context.js';
 import { invoke, isTauriRuntime } from './tauri-bridge.js';
 
 let chatMessages, chatInput, btnSendMessage, btnStartEngine, btnCancelGeneration;
-let primaryChatStream, guestChatStream, selectGuestModel, btnInviteGuest, activeGuestName;
-let guestChatInput, btnGuestSend, btnDualConsult;
+let primaryChatStream, guestChatStream;
 let btnCloseGuestCollab, btnExportGuestCollab;
-let dispatchTargetSparkle, dispatchTargetGuest, dispatchTargetBoth, dispatchMessageInput, btnDispatchSend;
+let dispatchMessageInput, btnDispatchSend;
 let activeStreamingBubble = null;
 let thinkingInterval = null;
 let thinkingSeconds = 0;
@@ -70,20 +69,9 @@ export function initChatModule(addLogFn, refreshFilesFn) {
   
   primaryChatStream = document.getElementById("primary-chat-stream");
   guestChatStream = document.getElementById("guest-chat-stream");
-  selectGuestModel = document.getElementById("select-guest-model");
-  btnInviteGuest = document.getElementById("btn-invite-guest");
-  activeGuestName = document.getElementById("active-guest-name");
-
-  guestChatInput = document.getElementById("guest-chat-input");
-  btnGuestSend = document.getElementById("btn-guest-send");
-  btnDualConsult = document.getElementById("btn-dual-consult");
-
   btnCloseGuestCollab = document.getElementById("btn-close-guest-collab");
   btnExportGuestCollab = document.getElementById("btn-export-guest-collab");
 
-  dispatchTargetSparkle = document.getElementById("dispatch-target-sparkle");
-  dispatchTargetGuest = document.getElementById("dispatch-target-guest");
-  dispatchTargetBoth = document.getElementById("dispatch-target-both");
   dispatchMessageInput = document.getElementById("dispatch-message-input");
   btnDispatchSend = document.getElementById("btn-dispatch-send");
 
@@ -114,40 +102,26 @@ export function initChatModule(addLogFn, refreshFilesFn) {
     }
   });
   
-  // Zapraszanie Gościa Kognitywnego
-  if (btnInviteGuest && selectGuestModel && activeGuestName) {
-    btnInviteGuest.addEventListener("click", () => {
-      const selected = selectGuestModel.value;
-      const selectedText = selectGuestModel.options[selectGuestModel.selectedIndex]?.text || selected;
-      activeGuestName.textContent = selectedText;
-      SparkleStore.update("activeGuestModel", selectedText);
-
-      if (addLogFn) addLogFn(`[Gość Kognitywny]: Zaproszono model '${selectedText}' do dualnej sesji.`);
-      appendChatMessage("System Lightning", `Model '${selectedText}' dołączył do sesji kognitywnej. Możesz prowadzić z nim równoległą dyskusję w zakładce GUEST COLLABORATION.`, "system-msg");
-      
-      if (guestChatStream) {
-        guestChatStream.replaceChildren();
-      }
-      appendGuestMessage("System Lightning", `Połączono z kanałem kognitywnym: ${selectedText}. Czekam na pytania lub zadanie recenzji.`);
-    });
-  }
-
-  // Obsługa wiadomości do gościa
-  if (btnGuestSend) {
-    btnGuestSend.addEventListener("click", () => sendGuestMessage(addLogFn));
-  }
-  if (guestChatInput) {
-    guestChatInput.addEventListener("keydown", (e) => {
-      if (e.key === "Enter" && !e.shiftKey) {
-        e.preventDefault();
-        sendGuestMessage(addLogFn);
+  const guestStatus = document.getElementById("guest-review-status");
+  const guestCheck = document.getElementById("btn-check-guest");
+  if (guestCheck && guestStatus) {
+    guestCheck.addEventListener("click", async () => {
+      guestCheck.disabled = true;
+      guestStatus.textContent = "Sprawdzanie rejestru połączeń…";
+      try {
+        if (!isTauriRuntime()) throw new Error("Brak połączenia z aplikacją desktopową.");
+        const registry = await invoke("get_connector_registry");
+        const guest = registry?.connectors?.find(entry => entry.id === "cognitive_guest");
+        if (!guest) throw new Error("Brak wpisu recenzenta w rejestrze.");
+        guestStatus.textContent = guest.can_be_enabled === false
+          ? "Backend działa. Połączenie z modelem gościa jest niedostępne."
+          : "Backend działa. Ten panel nie obsługuje wysyłania do modelu gościa.";
+      } catch (error) {
+        guestStatus.textContent = `Nie udało się sprawdzić dostępności recenzenta. ${error}`;
+      } finally {
+        guestCheck.disabled = false;
       }
     });
-  }
-
-  // Dualna konsultacja (Sparkle <-> Gość)
-  if (btnDualConsult) {
-    btnDualConsult.addEventListener("click", () => triggerDualConsultation(addLogFn));
   }
 
   // Zamknięcie sesji gościa
@@ -481,74 +455,17 @@ export function synthesizeTTS(text) {
   }
 }
 
-// Obsługa dyskusji z Gościem Kognitywnym
-export async function sendGuestMessage(addLogFn) {
-  if (!guestChatInput) return;
-  const text = guestChatInput.value.trim();
-  if (!text) return;
-
-  const guestName = SparkleStore.state.activeGuestModel || "Gość Kognitywny";
-  appendGuestMessage("Użytkownik", text);
-  guestChatInput.value = "";
-
-  if (addLogFn) addLogFn(`[Gość (${guestName})]: Przetwarzanie zapytania: "${text}"`);
-
-  // Inteligentna emulacja perspektywy gościa (Offline Peer Reviewer)
-  setTimeout(() => {
-    let reply = "";
-    if (guestName.includes("Flash")) {
-      reply = `[Perspektywa Gemini Flash]: Analiza zapytania w trybie ultra-niskiego opóźnienia. Struktura logiczna i wnioskowanie Sparkle są spójne. Kluczowa rekomendacja: zachowanie czystego rozdziału pomiędzy offline HNSW a opcjonalną syntezą zewnętrzną.`;
-    } else if (guestName.includes("Gemini")) {
-      reply = `[Perspektywa Gemini 1.5 Pro]: Z punktu widzenia szerokiej integracji multimodalnej i długiego kontekstu, kluczowe jest ustrukturyzowanie tego problemu w modularne komponenty. Zwróć uwagę na spójność formatów wymiany danych i obsługę stanów brzegowych.`;
-    } else if (guestName.includes("Claude")) {
-      reply = `[Perspektywa Claude 3.5 Sonnet]: Analizując zagadnienie pod kątem czystości architektury i rygoru logiki, rekomenduję precyzyjne rozdzielenie odpowiedzialności (SoC). Proponowane podejście Sparkle jest solidne, warto jednak uzupełnić je o formalne testy kontraktowe (Property-Based Testing).`;
-    } else if (guestName.includes("DeepSeek")) {
-      reply = `[Perspektywa DeepSeek R1]: Krok 1: Weryfikacja założeń początkowych. Krok 2: Identyfikacja wąskich gardeł wydajnościowych na poziomie pamięci i alokacji. Krok 3: Optymalizacja ścieżki krytycznej. Złożoność algorytmiczna O(N) jest tutaj optymalna.`;
-    } else {
-      reply = `[Niezależny Rewizor Kognitywny]: Zweryfikowano tezę. Podejście jest merytorycznie poprawne i zgodne z pryncypiami Nethical. Brak ukrytych ryzyk regresji systemowej.`;
-    }
-    appendGuestMessage(guestName, reply);
-  }, 400);
-}
-
-// Dualna konsultacja: przekazanie ostatniej wypowiedzi Sparkle do Gościa
-export function triggerDualConsultation(addLogFn) {
-  const history = SparkleStore.state.chatHistory;
-  const lastBotMsg = [...history].reverse().find(m => m.sender === "Sparkle" || m.sender.includes("Błyskawica"));
-
-  if (!lastBotMsg) {
-    if (addLogFn) addLogFn("⚠️ Brak wcześniejszej odpowiedzi Sparkle do zrecenzowania.");
-    appendGuestMessage("System Sparkle", "Najpierw przeprowadź rozmowę ze Sparkle w głównym oknie.");
-    return;
-  }
-
-  const guestName = SparkleStore.state.activeGuestModel || "Gość Kognitywny";
-  appendGuestMessage("System Sparkle", `Przekazano ostatnią wypowiedź Sparkle do recenzji przez: ${guestName}...`);
-
-  setTimeout(() => {
-    const critique = `[Recenzja odpowiedzi Sparkle przez ${guestName}]:\n` +
-      `Punkt odniesienia: "${lastBotMsg.text.slice(0, 120)}..."\n\n` +
-      `✓ Zgoda merytoryczna: Teza postawiona przez Sparkle jest precyzyjna i inżyniersko uzasadniona.\n` +
-      `💡 Rekomendacja uzupełniająca: Warto wdrożyć automatyczny test jednostkowy weryfikujący to zachowanie przy każdym uruchomieniu.`;
-    appendGuestMessage(guestName, critique);
-  }, 600);
-}
-
 // Zamknięcie / Reset sesji kolaboracji z Gościem
 export function closeGuestCollaboration(addLogFn) {
   if (guestChatStream) {
     guestChatStream.replaceChildren();
     const notice = document.createElement("div");
     notice.className = "message system-msg";
-    notice.textContent = "Sesja kolaboracyjna z Gościem została zakończona. Możesz zaprosić model ponownie.";
+    notice.textContent = "Zamknięto widok historii gościa.";
     guestChatStream.appendChild(notice);
   }
   SparkleStore.state.guestChatHistory = [];
-  if (activeGuestName) {
-    activeGuestName.textContent = "Brak";
-  }
-  SparkleStore.update("activeGuestModel", null);
-  if (addLogFn) addLogFn("[Gość Kognitywny]: Sesja kolaboracyjna została pomyślnie zamknięta.");
+  if (addLogFn) addLogFn("[Gość Kognitywny]: Zamknięto widok historii.");
 }
 
 // Eksport sesji kolaboracji z Gościem
@@ -560,14 +477,12 @@ export async function exportGuestSession(addLogFn) {
     return;
   }
 
-  const guestName = SparkleStore.state.activeGuestModel || "Gosc_AI";
   const dateStr = new Date().toISOString().slice(0, 10);
   const timeStr = new Date().toTimeString().slice(0, 8).replace(/:/g, "-");
-  const filename = `Sesja_Gosc_${guestName.replace(/[^a-zA-Z0-9]/g, "_")}_${dateStr}_${timeStr}.md`;
+  const filename = `Historia_Goscia_${dateStr}_${timeStr}.md`;
 
-  let content = `# 🤝 SESJA KOLABORACYJNA: GOŚĆ (${guestName}) & ARCHITEKT\n`;
-  content += `**Data sesji:** ${new Date().toLocaleString()}\n`;
-  content += `**Architekt:** Andrzej Mątewski (V1B3hR)\n\n---\n\n`;
+  let content = `# Historia gościa\n\nData eksportu: ${new Date().toLocaleString()}\n\n`;
+  content += "Wpisy ze starszych wersji mogą zawierać symulowane wypowiedzi.\n\n";
 
   history.forEach(m => {
     content += `### ${m.sender} [${m.timestamp}]:\n${m.text}\n\n`;
@@ -606,30 +521,7 @@ export async function handleDispatchSend(addLogFn) {
 
   dispatchMessageInput.value = "";
 
-  const sendToSparkle = dispatchTargetSparkle && dispatchTargetSparkle.checked;
-  const sendToGuest = dispatchTargetGuest && dispatchTargetGuest.checked;
-  const sendToBoth = dispatchTargetBoth && dispatchTargetBoth.checked;
-
-  if (sendToBoth) {
-    if (addLogFn) addLogFn(`[Multi-Dispatch]: Wysyłanie do Sparkle oraz Gościa: "${text}"`);
-    await sendMessageText(text, addLogFn);
-    appendGuestMessage("Użytkownik (Sesja Dualna)", text);
-    const guestName = SparkleStore.state.activeGuestModel || "Gość Kognitywny";
-    setTimeout(() => {
-      appendGuestMessage(guestName, `[Odpowiedź dualna ${guestName}]: Przeanalizowano prompt równolegle ze Sparkle. Rekomendacja: spójna koherencja stanów.`);
-    }, 500);
-  } else if (sendToSparkle) {
-    if (addLogFn) addLogFn(`[Multi-Dispatch]: Skierowano do Sparkle: "${text}"`);
-    await sendMessageText(text, addLogFn);
-  } else {
-    // sendToGuest
-    const guestName = SparkleStore.state.activeGuestModel || "Gość Kognitywny";
-    if (addLogFn) addLogFn(`[Multi-Dispatch]: Skierowano do Gościa (${guestName}): "${text}"`);
-    appendGuestMessage("Użytkownik", text);
-    setTimeout(() => {
-      appendGuestMessage(guestName, `[Odpowiedź ${guestName}]: Przetworzono zapytanie dyspaczera. Stan gotowości operacyjnej zachowany.`);
-    }, 400);
-  }
+  await sendMessageText(text, addLogFn);
 }
 
 // ==============================================================================

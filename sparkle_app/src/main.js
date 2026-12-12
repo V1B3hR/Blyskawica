@@ -80,8 +80,6 @@ function initOptionsModule() {
   const btnSaveOptionsClose = document.getElementById("btn-save-options-close");
   const optionsModal = document.getElementById("options-modal");
   const chkEnableTts = document.getElementById("chk-enable-tts");
-  const optDeviceGpu = document.getElementById("opt-device-gpu");
-  const optDeviceCpu = document.getElementById("opt-device-cpu");
   const btnQuickExport = document.getElementById("btn-quick-export");
   const btnDoExportSession = document.getElementById("btn-do-export-session");
   const exportFilenameInput = document.getElementById("export-filename");
@@ -389,15 +387,6 @@ function initOptionsModule() {
       }
     });
   }
-
-  // Zmiana jednostki obliczeniowej (GPU vs CPU)
-  const updateDevice = (device) => {
-    SparkleStore.update("computeDevice", device);
-    addLog(`[Sprzęt]: Wybrano jednostkę obliczeniową: ${device === 'gpu' ? 'Karta Graficzna RTX 4070 (CUDA)' : 'Procesor CPU (AVX2 Multi-core)'}`);
-  };
-
-  if (optDeviceGpu) optDeviceGpu.addEventListener("change", () => updateDevice("gpu"));
-  if (optDeviceCpu) optDeviceCpu.addEventListener("change", () => updateDevice("cpu"));
 
   // Przełącznik TTS (Domyślnie wyłączony)
   if (chkEnableTts) {

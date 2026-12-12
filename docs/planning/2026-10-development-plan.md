@@ -16,10 +16,10 @@
 |---|---|---|
 | Trening badawczy | Lokalnie sprawdzono jawne pochodzenie danych, zapis i odczyt checkpointu oraz trening dla dwóch wymiarów ukrytych. W siłowni wykonano porównanie dwóch sposobów odczytu przy równym budżecie i powtórzono ocenę na świeżych parach. [Wyniki dla trzech ziaren](../audit/2026-12-12-silownia-sygnaly.md) | Kod eksperymentu wymaga osobnego przeglądu i integracji. Jego wynik dotyczy syntetycznego ćwiczenia w Pythonie. |
 | Desktop i dane | Commit `94a552d` na gałęzi funkcjonalnej obejmuje izolację workspace, kontrolę Nethical dla wybranych operacji i weryfikację checkpointów EWC przy wybudzeniu. Test procesu potomnego sprawdził zachowanie poprzedniej generacji po przerwaniu publikacji. | Potwierdzić pełny przepływ od akcji w UI przez decyzję Nethical do skutku oraz od dozwolonej obserwacji do użycia wyuczonych wag po ponownym uruchomieniu aplikacji. |
-| Wiarygodność UI | Audyt odtworzył komunikaty o recenzji gościa i gotowości WebGPU bez wywołania wykonawcy. | Powiązać statusy ze zweryfikowanym wynikiem backendu. Sprawdzić udane wykonanie i jawny komunikat o niedostępności. |
+| Wiarygodność UI | Lokalna poprawka usuwa symulowane odpowiedzi gościa. Panel sprawdza lokalny rejestr. Panel projekcji pokazuje wynik CPU dopiero po odebraniu 128 skończonych wartości. Testy JS sprawdziły sukces, błąd IPC, brak backendu i błędną odpowiedź. | Potwierdzić przebieg w uruchomionej aplikacji Tauri oraz w instalatorze na czystym profilu. |
 | Dystrybucja i bezpieczeństwo | Istnieje workflow budujący instalatory Windows. | Na czystym profilu bez repozytorium zweryfikować instalację, dostępność modelu i tokenizatora, odpowiedź offline, anulowanie, historię po restarcie i izolację workspace. Dla rewizji wydaniowej potwierdzić CI, stan alertów zależności i niezależny przegląd bezpieczeństwa. |
 
-Test fizycznego zaniku zasilania odłożono decyzją z 10 grudnia. Pozostaje ograniczeniem deklarowanej odporności na awarie. Najbliższy krok produktowy to sprawdzenie wiarygodności komunikatów UI, a następnie pełny scenariusz czystej instalacji.
+Test fizycznego zaniku zasilania odłożono decyzją z 10 grudnia. Pozostaje ograniczeniem deklarowanej odporności na awarie. Najbliższy krok produktowy to sprawdzenie komunikatów w natywnej aplikacji podczas pełnego scenariusza czystej instalacji.
 
 ## 1. Werdykt wejściowy
 

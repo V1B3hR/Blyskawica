@@ -55,6 +55,12 @@ class AdaptiveModel(nn.Module):
             device=config.device,
         )
 
+        if config.readout == "signed_hidden_mean":
+            # Keep the RNG stream for subsequently constructed trainer modules matched.
+            device = torch.device(config.device)
+            with torch.random.fork_rng(devices=[device] if device.type == "cuda" else []):
+                self.output_projection = nn.Linear(config.hidden_dim, config.output_dim, device=device)
+
         # Move to specified device
         self.to(config.device)
 
@@ -98,13 +104,11 @@ class AdaptiveModel(nn.Module):
                 activity_levels=self.node_state.activity[0, :, 0].tolist()
             )
 
-        # Use node activities as features for output
-        node_activities = self.node_state.activity.squeeze(-1)  # [batch_size, num_nodes]
-
-        # Project to output dimension
-        output = self.output_projection(node_activities)
-
-        return output
+        if self.config.readout == "signed_hidden_mean":
+            features = self.node_state.hidden_state.mean(dim=1)
+        else:
+            features = self.node_state.activity.squeeze(-1)
+        return self.output_projection(features)
 
     def reset_state(self) -> None:
         """Reset the model to initial state."""

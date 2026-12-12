@@ -38,6 +38,9 @@ python train.py --config config/training/mnist.yaml
 # Train with specific dataset and hyperparameters
 python train.py --dataset mnist --epochs 20 --batch-size 128
 
+# Compare held-out accuracy before and after training on noisy signal pairs
+python train.py --dataset signal_pairs --device cpu --epochs 10 --batch-size 32 --hidden-dim 32 --num-nodes 16 --learning-rate 0.003 --num-workers 0
+
 # List all available datasets
 python train.py --list-datasets
 
@@ -45,7 +48,16 @@ python train.py --list-datasets
 python eval.py --checkpoint checkpoints/model.pt --dataset mnist
 ```
 
-**Supported dataset domains:** `mnist`, `cifar10`, `annomi`, `mental_health`, `vr_driving`, `autvi`, `digakust`, `ibm_hr`, and synthetic fallbacks.
+The supervised CLI supports `mnist`, `annomi`, `synthetic` and `signal_pairs`. The `curriculum` option delegates to a separate training workflow. Before fitting, the supervised CLI checks settings, output directories and a forward/backward pass on a copy of the model.
+
+The signal exercise uses 512 balanced training pairs and 512 independently generated evaluation pairs. Each signal has 32 time samples, a random offset and Gaussian noise. The JSON learning curve records the number of correct decisions before and after training and the score of a least-squares slope comparison.
+
+To run the signed hidden-state readout experiment on CPU, use
+`python -m scripts.compare_signal_orders swap 42 --readout signed_hidden_mean`.
+Use `repeat` for the repeated-order control and seeds 42, 142 and 242 for the matched runs.
+Each run takes 160 optimizer steps. With both readouts' checkpoints present,
+`python -m scripts.compare_signal_readouts` scores each saved model on a second test split.
+The default model continues to use node activity.
 
 📖 **[Read the Script Consolidation Guide](docs/SCRIPT_CONSOLIDATION.md)** for full CLI parameter options.
 

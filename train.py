@@ -68,6 +68,7 @@ class ModelConfig:
     hidden_dim: int = 128
     output_dim: int = 10
     num_nodes: int = 64
+    readout: str = "activity"
     dropout: float = 0.1
     activation: str = "relu"
     model_params: dict[str, Any] = field(default_factory=dict)
@@ -210,12 +211,8 @@ class WorkflowConfig:
 # Dataset registry
 AVAILABLE_DATASETS = {
     "mnist": "MNIST handwritten digits (28x28 grayscale images)",
-    "cifar10": "CIFAR-10 natural images (32x32 color images)",
     "annomi": "ANNOMI Motivational Interviewing dataset (text)",
-    "mental_health": "Mental Health dataset (text)",
-    "vr_driving": "VR Driving simulation dataset",
-    "autvi": "Automotive Vehicle Inspection dataset",
-    "digakust": "Digital Acoustic Analysis dataset",
+    "signal_pairs": "Identify the faster rising of two noisy signals",
     "synthetic": "Synthetic dataset for testing",
     "curriculum": "Phase 2A Curriculum (Hardware Awareness -> Ethics)",
 }
@@ -313,6 +310,9 @@ def load_config(args: argparse.Namespace) -> WorkflowConfig:
         # Create default configuration
         config = WorkflowConfig()
         config.dataset.name = args.dataset
+        if args.dataset == "signal_pairs":
+            config.model.input_dim = 64
+            config.model.output_dim = 2
     else:
         raise ValueError("Either --config or --dataset must be specified")
 
@@ -378,7 +378,7 @@ def print_config(config: WorkflowConfig):
     print("=" * 70 + "\n")
 
 
-def train_with_config(config: WorkflowConfig):
+def train_with_config(config: WorkflowConfig, *, signal_order=None, signal_test_seed=None):
     """Execute training with the given configuration."""
     logger.info("Starting training...")
     logger.info(f"Dataset: {config.dataset.name}")
@@ -404,38 +404,51 @@ def train_with_config(config: WorkflowConfig):
         }
 
         # 2. Load dataset
-        train_loader = None
-        if config.dataset.name == "mnist":
-            try:
-                from torchvision import datasets, transforms
-                transform = transforms.Compose([
-                    transforms.ToTensor(),
-                    transforms.Normalize((0.1307,), (0.3081,))
-                ])
-                train_dataset = datasets.MNIST('data', train=True, download=True, transform=transform)
-                train_loader = DataLoader(train_dataset, **_loader_kwargs)
-            except Exception as e:
-                logger.warning(f"Could not load MNIST dataset: {e}. Falling back to synthetic.")
+        held_out = None
+        if config.dataset.name == "signal_pairs":
+            from adaptiveneuralnetwork.data.signal_pairs import signal_pairs
+            if (config.model.input_dim, config.model.output_dim) != (64, 2):
+                raise ValueError("signal_pairs requires 64 inputs and two classes")
+            source = "Two linear slopes, independent Gaussian offsets and noise (std=0.25)"
+            train_dataset = signal_pairs(512, config.training.seed)
+            test_seed = config.training.seed + 1 if signal_test_seed is None else signal_test_seed
+            held_out = signal_pairs(512, test_seed)
+            if signal_order is not None:
+                from adaptiveneuralnetwork.data.signal_pairs import double_signal_pairs
+                train_dataset = double_signal_pairs(train_dataset, signal_order)
+        elif config.dataset.name == "mnist":
+            from torchvision import datasets, transforms
+            source = str(config.dataset.data_path or "data")
+            transform = transforms.Compose([
+                transforms.ToTensor(),
+                transforms.Normalize((0.1307,), (0.3081,)),
+                torch.flatten,
+            ])
+            train_dataset = datasets.MNIST(source, train=True, download=True, transform=transform)
         elif config.dataset.name == "annomi":
-            try:
-                from adaptiveneuralnetwork.data.kaggle_datasets import load_annomi_dataset
-                data_path = config.dataset.data_path or "data/annomi"
-                train_dataset = load_annomi_dataset(data_path)
-                train_loader = DataLoader(train_dataset, **_loader_kwargs)
-            except Exception as e:
-                logger.warning(f"Could not load ANNOMI dataset: {e}. Falling back to synthetic.")
+            from adaptiveneuralnetwork.data.kaggle_datasets import load_annomi_dataset
+            source = str(config.dataset.data_path or "data/annomi")
+            train_dataset = load_annomi_dataset(source)
         elif config.dataset.name == "curriculum":
             from blyskawica_start import start_blyskawica
             logger.info("Delegating to main Phase 2A curriculum training...")
             start_blyskawica()
             return
 
-        if train_loader is None:
-            logger.warning(f"Using synthetic/mock training loader for dataset '{config.dataset.name}'...")
+        elif config.dataset.name == "synthetic":
+            source = "torch.randn / torch.randint"
             X = torch.randn(100, config.model.input_dim)
             y = torch.randint(0, config.model.output_dim, (100,))
             train_dataset = TensorDataset(X, y)
-            train_loader = DataLoader(train_dataset, **_loader_kwargs)
+        else:
+            raise ValueError(f"No training loader for dataset {config.dataset.name!r}")
+        train_loader = DataLoader(train_dataset, **_loader_kwargs)
+        provenance = {
+            "name": config.dataset.name,
+            "source": source,
+            "samples_used": {"train": len(train_dataset), "validation": 0, "test": len(held_out) if held_out is not None else 0},
+            "seed": config.training.seed,
+        }
 
         # 3. Instantiate Model
         from adaptiveneuralnetwork.api.config import AdaptiveConfig
@@ -446,6 +459,7 @@ def train_with_config(config: WorkflowConfig):
             hidden_dim=config.model.hidden_dim,
             output_dim=config.model.output_dim,
             num_nodes=config.model.num_nodes,
+            readout=config.model.readout,
             device=config.training.device
         )
         model = AdaptiveModel(adaptive_config)
@@ -469,8 +483,81 @@ def train_with_config(config: WorkflowConfig):
             seed=config.training.seed
         )
 
+        # Probe the supervised workflow without changing model state or consuming training RNG.
+        from copy import deepcopy
+        from tempfile import TemporaryFile
+        if config.training.epochs < 1 or config.training.gradient_accumulation_steps < 1:
+            raise ValueError("Training requires positive epochs and accumulation steps")
+        if not (0 < config.optimizer.learning_rate < float("inf")):
+            raise ValueError("Learning rate must be finite and positive")
+        for folder in (config.training.checkpoint_dir, config.evaluation.output_dir):
+            Path(folder).mkdir(parents=True, exist_ok=True)
+            with TemporaryFile(dir=folder) as probe:
+                probe.write(b"ok")
+                probe.flush()
+        rng_devices = [torch.device(config.training.device)] if _use_cuda else []
+        with torch.random.fork_rng(devices=rng_devices):
+            sample, label = next(iter(DataLoader(train_dataset, batch_size=min(4, config.dataset.batch_size))))
+            probe_model = deepcopy(model)
+            logits = probe_model(sample.to(config.training.device))
+            probe_loss = criterion(logits, label.to(config.training.device))
+            if not torch.isfinite(probe_loss):
+                raise ValueError("Non-finite loss during training readiness check")
+            probe_loss.backward()
+            gradients = [p.grad for p in probe_model.parameters() if p.grad is not None]
+            if not gradients or not all(g.isfinite().all() for g in gradients):
+                raise ValueError("Missing or non-finite readiness gradients")
+            del probe_model, gradients, probe_loss, logits
+        logger.info("Training readiness check passed")
+
+        comparison = {}
+        if held_out is not None:
+            evaluation_template = deepcopy(model).eval()
+            def evaluate_signals():
+                with torch.random.fork_rng(devices=rng_devices), torch.no_grad():
+                    torch.random.default_generator.manual_seed(config.training.seed)
+                    if _use_cuda:
+                        with torch.cuda.device(config.training.device):
+                            torch.cuda.manual_seed(config.training.seed)
+                    evaluator = deepcopy(evaluation_template)
+                    evaluator.load_state_dict(model.state_dict())
+                    correct = swapped_correct = both_correct = 0
+                    for inputs, labels in DataLoader(held_out, batch_size=64):
+                        inputs = inputs.to(config.training.device)
+                        if signal_order is not None:
+                            swapped_inputs = inputs.reshape(-1, 2, 32).flip(1).reshape_as(inputs)
+                            with torch.random.fork_rng(devices=rng_devices):
+                                alternate = deepcopy(evaluator)
+                                swapped = alternate(swapped_inputs).argmax(1).cpu()
+                        predicted = evaluator(inputs).argmax(1).cpu()
+                        correct += (predicted == labels).sum().item()
+                        if signal_order is not None:
+                            swapped_correct += (swapped == 1 - labels).sum().item()
+                            both_correct += ((predicted == labels) & (swapped == 1 - labels)).sum().item()
+                    if signal_order is not None:
+                        return {"original": correct, "swapped": swapped_correct, "both": both_correct}
+                    return correct
+            # For equally spaced samples the centered time dot product ranks OLS slopes.
+            signals, labels = held_out.tensors
+            time = torch.linspace(-1, 1, 32)
+            scores = signals.reshape(-1, 2, 32) @ (time - time.mean())
+            slope_correct = (scores.argmax(1) == labels).sum().item()
+            comparison = {"test_seed": test_seed, "pairs": len(held_out),
+                          "slope_reference_correct": slope_correct, "correct_before": evaluate_signals()}
+
+        if signal_order is not None:
+            optimizer_steps = 0
+            def count_step(*_):
+                nonlocal optimizer_steps
+                optimizer_steps += 1
+            optimizer.register_step_post_hook(count_step)
         # 5. Fit Model
         metrics_history = trainer.fit(train_loader, num_epochs=config.training.epochs)
+
+        if held_out is not None:
+            comparison["correct_after"] = evaluate_signals()
+            if signal_order is not None:
+                comparison.update(order=signal_order, optimizer_steps=optimizer_steps)
 
         # 6. Save model checkpoint
         checkpoint_dir = Path(config.training.checkpoint_dir)
@@ -479,7 +566,9 @@ def train_with_config(config: WorkflowConfig):
 
         torch.save({
             'model_state_dict': model.state_dict(),
-            'config': adaptive_config
+            'format_version': 1,
+            'config': asdict(adaptive_config),
+            'dataset_provenance': provenance
         }, checkpoint_path)
 
         # 7. Save learning curve benchmark metrics JSON
@@ -491,6 +580,9 @@ def train_with_config(config: WorkflowConfig):
                 "dataset": config.dataset.name,
                 "batch_size": config.dataset.batch_size,
                 "epochs": config.training.epochs,
+                "dataset_provenance": provenance,
+                "readiness_check": "passed",
+                **({"signal_exercise": comparison} if comparison else {}),
                 "metrics_history": metrics_history
             }, f, indent=2)
 

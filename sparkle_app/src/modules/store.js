@@ -16,11 +16,9 @@ export const SparkleStore = {
       temperature: 36.6 
     },
     quarantinedAnomalies: [],
-    activeGuestModel: "Brak",
     activeStreamingBubble: null,
     workspacePath: ".",
     ttsEnabled: false,
-    computeDevice: "gpu",
     cognitiveName: "Sparkle",
     chatHistory: []
   },

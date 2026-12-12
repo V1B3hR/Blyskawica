@@ -58,8 +58,12 @@ class AdaptiveConfig:
     enable_continual_learning: bool = False
     enable_ablation_study: bool = False
 
+    readout: str = "activity"
+
     def __post_init__(self):
         """Validate configuration after initialization."""
+        if self.readout not in {"activity", "signed_hidden_mean"}:
+            raise ValueError(f"Unknown readout: {self.readout}")
         if self.num_nodes <= 0:
             raise ValueError("num_nodes must be positive")
         if self.hidden_dim <= 0:

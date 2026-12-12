@@ -131,7 +131,7 @@ class Trainer:
         self.enable_nas = self.enable_cognitive_features
 
         # Initialize NAS Topology Adapter if model hidden_dim is accessible
-        hidden_dim = getattr(model, 'hidden_dim', 128)
+        hidden_dim = getattr(model, 'hidden_dim', getattr(getattr(model, 'config', None), 'hidden_dim', 128))
         if self.enable_cognitive_features and hasattr(model, 'hidden_dim'):
             self.topology_adapter = TopologyAdapter(hidden_dim)
             if hasattr(model, 'dynamics'):

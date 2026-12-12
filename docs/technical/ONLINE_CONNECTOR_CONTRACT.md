@@ -18,6 +18,7 @@
 | `internet_search` | dostawca wyszukiwania nie jest skonfigurowany | nic nie jest wysyłane | brak transportu; nie można aktywować |
 | `cloud_backup` | dostawca kopii nie jest skonfigurowany | nic nie jest wysyłane | brak transportu; nie można aktywować |
 | `nethical_docking` | integracja Nethical nie jest skonfigurowana | nic nie jest wysyłane; zakres nie został zaprojektowany | brak transportu; nie można aktywować |
+| `cognitive_guest` | zewnętrzny model gościa | przycisk dostępności odczytuje lokalny rejestr bez treści rozmowy | brak transportu, aktywacja wyłączona również w trybie online |
 
 Tryb offline i brak zgody na `legacy_sidecar_status` blokują odczyt statusu sidecara przez Tauri. Rejestr nie uruchamia transportu dla zdalnych wpisów i nie jest zgodą na przyszłe, inne dane niż opisane w aktualnym wpisie.
 

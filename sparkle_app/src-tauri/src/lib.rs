@@ -125,11 +125,10 @@ const CONNECTOR_DEFINITIONS: &[ConnectorDefinition] = &[
     ConnectorDefinition {
         id: "cognitive_guest",
         label: "Gość Kognitywny (zewnętrzne API LLM)",
-        destination: "Zewnętrzne API (Gemini Flash / Claude / DeepSeek) po konfiguracji klucza.",
-        data_disclosure:
-            "Treść zapytań z zakładki GUEST COLLABORATION. Baza HNSW i sejf tożsamości pozostają odizolowane.",
-        implementation_status: "Dostępny po włączeniu trybu online i uzyskaniu zgody L2.",
-        can_be_enabled: true,
+        destination: "Planowane zewnętrzne API modelu gościa.",
+        data_disclosure: "Brak transportu do modelu gościa.",
+        implementation_status: "Niedostępny w tej wersji.",
+        can_be_enabled: false,
     },
 ];
 
@@ -144,7 +143,9 @@ fn connector_access_granted(
     connector_consents: &BTreeSet<String>,
     connector_id: &str,
 ) -> bool {
-    online_mode && connector_consents.contains(connector_id)
+    online_mode
+        && connector_definition(connector_id).is_some_and(|c| c.can_be_enabled)
+        && connector_consents.contains(connector_id)
 }
 
 fn connector_registry_json(
@@ -2125,11 +2126,15 @@ async fn run_native_expert_inference(
     input: Vec<f32>,
     app_handle: AppHandle,
 ) -> Result<Vec<f32>, String> {
+    let weights_path = app_runtime_data_dir(&app_handle).join("mock_weights.bin");
+    run_projection_from_file(&weights_path, input)
+}
+
+fn run_projection_from_file(weights_path: &Path, input: Vec<f32>) -> Result<Vec<f32>, String> {
     if input.iter().any(|v| !v.is_finite()) {
         return Err("Wektor wejściowy zawiera wartości nieliczbowe (NaN / Inf).".to_string());
     }
-    let weights_path = app_runtime_data_dir(&app_handle).join("mock_weights.bin");
-    let (_, data) = blyskawica_core::ewc_sleep::load_projection(&weights_path)?;
+    let (_, data) = blyskawica_core::ewc_sleep::load_projection(weights_path)?;
     let engine = blyskawica_core::local_inference::LocalInferenceEngine::load_cpu(&data)?;
 
     let mut padded_input = input;
@@ -3036,6 +3041,21 @@ mod tests {
     }
 
     #[test]
+    fn cpu_projection_needs_weights_and_returns_a_finite_vector() {
+        let directory =
+            std::env::temp_dir().join(format!("spore-projection-{}", std::process::id()));
+        fs::create_dir(&directory).unwrap();
+        let path = directory.join("mock_weights.bin");
+        assert!(super::run_projection_from_file(&path, vec![1.0; 128]).is_err());
+        let weights = blyskawica_core::ewc_sleep::MlpWeights::deterministic_baseline();
+        fs::write(&path, weights.to_bytes(1_024_000)).unwrap();
+        let output = super::run_projection_from_file(&path, vec![1.0; 128]).unwrap();
+        assert_eq!(output.len(), 128);
+        assert!(output.iter().all(|v| v.is_finite()));
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
     fn recreatable_artifact_cleanup_removes_only_regular_files() {
         let unique = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -3261,6 +3281,7 @@ mod tests {
             .iter()
             .find(|c| c["id"] == "cognitive_guest")
             .unwrap();
+        assert_eq!(guest_entry["can_be_enabled"], false);
         assert_eq!(guest_entry["consented"], false);
     }
 
