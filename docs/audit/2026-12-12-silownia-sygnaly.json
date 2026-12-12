@@ -1,0 +1,228 @@
+{
+  "optimizer_steps": 160,
+  "pairs_per_test_split": 512,
+  "runs": [
+    {
+      "seed": 42,
+      "order": "repeat",
+      "fresh_test_seed": 50042,
+      "activity": {
+        "before": {
+          "original": 256,
+          "swapped": 256,
+          "both": 0
+        },
+        "after": {
+          "original": 256,
+          "swapped": 256,
+          "both": 0
+        },
+        "fresh_after": {
+          "correct_orders": 512,
+          "both": 0
+        }
+      },
+      "signed_hidden_mean": {
+        "before": {
+          "original": 263,
+          "swapped": 245,
+          "both": 1
+        },
+        "after": {
+          "original": 368,
+          "swapped": 350,
+          "both": 206
+        },
+        "fresh_after": {
+          "correct_orders": 727,
+          "both": 215
+        }
+      }
+    },
+    {
+      "seed": 42,
+      "order": "swap",
+      "fresh_test_seed": 50042,
+      "activity": {
+        "before": {
+          "original": 256,
+          "swapped": 256,
+          "both": 0
+        },
+        "after": {
+          "original": 256,
+          "swapped": 256,
+          "both": 0
+        },
+        "fresh_after": {
+          "correct_orders": 512,
+          "both": 0
+        }
+      },
+      "signed_hidden_mean": {
+        "before": {
+          "original": 263,
+          "swapped": 245,
+          "both": 1
+        },
+        "after": {
+          "original": 311,
+          "swapped": 307,
+          "both": 106
+        },
+        "fresh_after": {
+          "correct_orders": 630,
+          "both": 118
+        }
+      }
+    },
+    {
+      "seed": 142,
+      "order": "repeat",
+      "fresh_test_seed": 50142,
+      "activity": {
+        "before": {
+          "original": 256,
+          "swapped": 256,
+          "both": 0
+        },
+        "after": {
+          "original": 256,
+          "swapped": 256,
+          "both": 0
+        },
+        "fresh_after": {
+          "correct_orders": 512,
+          "both": 0
+        }
+      },
+      "signed_hidden_mean": {
+        "before": {
+          "original": 268,
+          "swapped": 262,
+          "both": 23
+        },
+        "after": {
+          "original": 409,
+          "swapped": 393,
+          "both": 290
+        },
+        "fresh_after": {
+          "correct_orders": 832,
+          "both": 320
+        }
+      }
+    },
+    {
+      "seed": 142,
+      "order": "swap",
+      "fresh_test_seed": 50142,
+      "activity": {
+        "before": {
+          "original": 256,
+          "swapped": 256,
+          "both": 0
+        },
+        "after": {
+          "original": 283,
+          "swapped": 258,
+          "both": 29
+        },
+        "fresh_after": {
+          "correct_orders": 548,
+          "both": 36
+        }
+      },
+      "signed_hidden_mean": {
+        "before": {
+          "original": 268,
+          "swapped": 262,
+          "both": 23
+        },
+        "after": {
+          "original": 354,
+          "swapped": 357,
+          "both": 199
+        },
+        "fresh_after": {
+          "correct_orders": 723,
+          "both": 211
+        }
+      }
+    },
+    {
+      "seed": 242,
+      "order": "repeat",
+      "fresh_test_seed": 50242,
+      "activity": {
+        "before": {
+          "original": 256,
+          "swapped": 256,
+          "both": 0
+        },
+        "after": {
+          "original": 256,
+          "swapped": 256,
+          "both": 0
+        },
+        "fresh_after": {
+          "correct_orders": 512,
+          "both": 0
+        }
+      },
+      "signed_hidden_mean": {
+        "before": {
+          "original": 262,
+          "swapped": 258,
+          "both": 13
+        },
+        "after": {
+          "original": 363,
+          "swapped": 366,
+          "both": 217
+        },
+        "fresh_after": {
+          "correct_orders": 720,
+          "both": 208
+        }
+      }
+    },
+    {
+      "seed": 242,
+      "order": "swap",
+      "fresh_test_seed": 50242,
+      "activity": {
+        "before": {
+          "original": 256,
+          "swapped": 256,
+          "both": 0
+        },
+        "after": {
+          "original": 256,
+          "swapped": 256,
+          "both": 0
+        },
+        "fresh_after": {
+          "correct_orders": 512,
+          "both": 0
+        }
+      },
+      "signed_hidden_mean": {
+        "before": {
+          "original": 262,
+          "swapped": 258,
+          "both": 13
+        },
+        "after": {
+          "original": 353,
+          "swapped": 379,
+          "both": 220
+        },
+        "fresh_after": {
+          "correct_orders": 727,
+          "both": 215
+        }
+      }
+    }
+  ]
+}

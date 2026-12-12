@@ -8,6 +8,19 @@
 
 > **Decyzja:** kierunek „SPARKLE jako samodzielny runtime Rust, Python jako toolchain” został zaakceptowany 2026-10-20. Zmiany planu i statusu jego modułów muszą pozostawać widoczne z [portalu dokumentacji](../README.md).
 
+## Stan na 12 grudnia 2026
+
+**Decyzja wydaniowa pozostaje otwarta.** Poniższy stan uzupełnia historyczne wpisy planu. Kryteria i kolejność prac produktowych opisuje [grudniowy audyt](../audit/2026-12-07-przeglad-blyskawicy.md).
+
+| Obszar | Sprawdzone | Otwarte kryterium |
+|---|---|---|
+| Trening badawczy | Lokalnie sprawdzono jawne pochodzenie danych, zapis i odczyt checkpointu oraz trening dla dwóch wymiarów ukrytych. W siłowni wykonano porównanie dwóch sposobów odczytu przy równym budżecie i powtórzono ocenę na świeżych parach. [Wyniki dla trzech ziaren](../audit/2026-12-12-silownia-sygnaly.md) | Kod eksperymentu wymaga osobnego przeglądu i integracji. Jego wynik dotyczy syntetycznego ćwiczenia w Pythonie. |
+| Desktop i dane | Commit `94a552d` na gałęzi funkcjonalnej obejmuje izolację workspace, kontrolę Nethical dla wybranych operacji i weryfikację checkpointów EWC przy wybudzeniu. Test procesu potomnego sprawdził zachowanie poprzedniej generacji po przerwaniu publikacji. | Potwierdzić pełny przepływ od akcji w UI przez decyzję Nethical do skutku oraz od dozwolonej obserwacji do użycia wyuczonych wag po ponownym uruchomieniu aplikacji. |
+| Wiarygodność UI | Audyt odtworzył komunikaty o recenzji gościa i gotowości WebGPU bez wywołania wykonawcy. | Powiązać statusy ze zweryfikowanym wynikiem backendu. Sprawdzić udane wykonanie i jawny komunikat o niedostępności. |
+| Dystrybucja i bezpieczeństwo | Istnieje workflow budujący instalatory Windows. | Na czystym profilu bez repozytorium zweryfikować instalację, dostępność modelu i tokenizatora, odpowiedź offline, anulowanie, historię po restarcie i izolację workspace. Dla rewizji wydaniowej potwierdzić CI, stan alertów zależności i niezależny przegląd bezpieczeństwa. |
+
+Test fizycznego zaniku zasilania odłożono decyzją z 10 grudnia. Pozostaje ograniczeniem deklarowanej odporności na awarie. Najbliższy krok produktowy to sprawdzenie wiarygodności komunikatów UI, a następnie pełny scenariusz czystej instalacji.
+
 ## 1. Werdykt wejściowy
 
 Projekt ma wartościową, szeroką bazę funkcji: rdzeń Rust, powłokę Tauri, moduły Python/FastAPI, testy i obszerną dokumentację. Nie jest jednak gotowy do deklarowania pełnej gotowości produkcyjnej ani pełnej pracy offline. Najpierw trzeba domknąć granice zaufania, odtwarzalność oraz spójność dokumentacji, a dopiero potem rozszerzać V11.
