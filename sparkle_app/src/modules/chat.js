@@ -104,6 +104,122 @@ export function initChatModule(addLogFn, refreshFilesFn) {
   
   const guestStatus = document.getElementById("guest-review-status");
   const guestCheck = document.getElementById("btn-check-guest");
+  const guestProviderSelect = document.getElementById("guest-provider-select");
+  const guestApiKeyInput = document.getElementById("guest-api-key-input");
+  const btnSaveGuestKey = document.getElementById("btn-save-guest-key");
+  const btnAskGuest = document.getElementById("btn-ask-guest");
+  const btnGuestReviewChat = document.getElementById("btn-guest-review-chat");
+  const btnWebSearch = document.getElementById("btn-web-search");
+
+  const refreshGuestCatalog = async () => {
+    if (!guestProviderSelect || !isTauriRuntime()) return;
+    try {
+      const models = await invoke("get_guest_models");
+      if (!Array.isArray(models) || models.length === 0) return;
+      const current = guestProviderSelect.value;
+      guestProviderSelect.replaceChildren();
+      for (const m of models) {
+        const opt = document.createElement("option");
+        opt.value = m.id;
+        const keyBadge = !m.requires_api_key ? "lokalny" : (m.has_api_key ? "klucz OK" : "brak klucza");
+        opt.textContent = `${m.display_name} [${keyBadge}]`;
+        guestProviderSelect.appendChild(opt);
+      }
+      if (current && models.some((m) => m.id === current)) {
+        guestProviderSelect.value = current;
+      }
+    } catch (_) {}
+  };
+  void refreshGuestCatalog();
+
+  if (btnWebSearch && chatInput) {
+    btnWebSearch.addEventListener("click", async () => {
+      const query = chatInput.value.trim();
+      if (!query) {
+        appendChatMessage("System Lightning", "Wpisz hasło w polu czatu, a potem kliknij 🌐 SZUKAJ.", "system-msg");
+        return;
+      }
+      btnWebSearch.disabled = true;
+      try {
+        if (!isTauriRuntime()) throw new Error("Wyszukiwanie wymaga aplikacji desktopowej.");
+        const results = await invoke("search_internet", { query });
+        const summary = results
+          .slice(0, 4)
+          .map((item, idx) => `${idx + 1}. ${item.title} (${item.source})\n${item.snippet}\n${item.url}`)
+          .join("\n\n");
+        appendChatMessage("Wyszukiwarka", `Wyniki dla "${query}":\n\n${summary}`, "system-msg");
+        if (addLogFn) addLogFn(`[Internet]: Znaleziono ${results.length} wyników dla "${query}".`);
+      } catch (error) {
+        appendChatMessage("System Lightning", `🌐 Wyszukiwanie: ${error}`, "system-msg");
+      } finally {
+        btnWebSearch.disabled = false;
+      }
+    });
+  }
+
+  if (btnSaveGuestKey && guestProviderSelect && guestApiKeyInput) {
+    btnSaveGuestKey.addEventListener("click", async () => {
+      const provider = guestProviderSelect.value;
+      const apiKey = guestApiKeyInput.value.trim();
+      if (!apiKey) {
+        if (guestStatus) guestStatus.textContent = "Wpisz klucz API przed zapisaniem.";
+        return;
+      }
+      btnSaveGuestKey.disabled = true;
+      try {
+        const msg = await invoke("save_guest_api_key", { provider, apiKey });
+        guestApiKeyInput.value = "";
+        if (guestStatus) guestStatus.textContent = `✓ ${msg}`;
+        if (addLogFn) addLogFn(`[Gość AI]: ${msg}`);
+        await refreshGuestCatalog();
+      } catch (error) {
+        if (guestStatus) guestStatus.textContent = `❌ ${error}`;
+      } finally {
+        btnSaveGuestKey.disabled = false;
+      }
+    });
+  }
+
+  const sendToGuest = async (promptText, includeChatContext) => {
+    if (!guestProviderSelect) return;
+    const provider = guestProviderSelect.value;
+    if (guestStatus) guestStatus.textContent = "Wysyłanie zapytania do Gościa AI…";
+    if (btnAskGuest) btnAskGuest.disabled = true;
+    if (btnGuestReviewChat) btnGuestReviewChat.disabled = true;
+    try {
+      const recent = (SparkleStore.state.chatHistory || []).slice(-6)
+        .map((m) => `${m.sender}: ${m.text}`)
+        .join("\n");
+      const context = includeChatContext && recent ? recent : null;
+      const res = await invoke("ask_guest_model", { provider, prompt: promptText, context });
+      await appendGuestMessage(res.display_name, res.reply, "guest-msg");
+      if (guestStatus) guestStatus.textContent = `✓ Odpowiedział Gość: ${res.display_name} (${res.model_id})`;
+      if (addLogFn) addLogFn(`[Gość AI]: Otrzymano odpowiedź od ${res.display_name}.`);
+    } catch (error) {
+      if (guestStatus) guestStatus.textContent = `❌ ${error}`;
+      if (addLogFn) addLogFn(`[Gość AI Błąd]: ${error}`);
+    } finally {
+      if (btnAskGuest) btnAskGuest.disabled = false;
+      if (btnGuestReviewChat) btnGuestReviewChat.disabled = false;
+    }
+  };
+
+  if (btnAskGuest && dispatchMessageInput) {
+    btnAskGuest.addEventListener("click", async () => {
+      const text = dispatchMessageInput.value.trim();
+      if (!text) return;
+      dispatchMessageInput.value = "";
+      await appendGuestMessage("Użytkownik", text, "user-msg");
+      await sendToGuest(text, true);
+    });
+  }
+
+  if (btnGuestReviewChat) {
+    btnGuestReviewChat.addEventListener("click", async () => {
+      await sendToGuest("Przejrzyj powyższą rozmowę z Lightning, oceń ją merytorycznie i dodaj swoje uwagi lub ulepszenia po polsku.", true);
+    });
+  }
+
   if (guestCheck && guestStatus) {
     guestCheck.addEventListener("click", async () => {
       guestCheck.disabled = true;
@@ -113,9 +229,14 @@ export function initChatModule(addLogFn, refreshFilesFn) {
         const registry = await invoke("get_connector_registry");
         const guest = registry?.connectors?.find(entry => entry.id === "cognitive_guest");
         if (!guest) throw new Error("Brak wpisu recenzenta w rejestrze.");
-        guestStatus.textContent = guest.can_be_enabled === false
-          ? "Backend działa. Połączenie z modelem gościa jest niedostępne."
-          : "Backend działa. Ten panel nie obsługuje wysyłania do modelu gościa.";
+        if (guest.can_be_enabled === false) {
+          guestStatus.textContent = "Backend działa. Połączenie z modelem gościa jest niedostępne.";
+        } else if (!registry.online_mode || !guest.consented) {
+          guestStatus.textContent = "Backend działa. Aby zaprosić Gościa AI, włącz Tryb Online (L2) i zgodę na Gościa w Opcjach ⚙️.";
+        } else {
+          guestStatus.textContent = "Backend działa. Tryb Online i Gość AI są aktywne — wybierz model z listy.";
+        }
+        await refreshGuestCatalog();
       } catch (error) {
         guestStatus.textContent = `Nie udało się sprawdzić dostępności recenzenta. ${error}`;
       } finally {
@@ -265,7 +386,7 @@ export async function sendMessageText(text, addLogFn) {
 
   try {
     await appendChatMessage("Użytkownik", text);
-    if (addLogFn) addLogFn(`[Tauri]: Wysyłanie zapytania do Sparkle: "${text}"`);
+    if (addLogFn) addLogFn(`[Tauri]: Wysyłanie zapytania do Lightning: "${text}"`);
     
     // Skanowanie psychologiczne Aegis Psyche ONNX
     try {
@@ -278,7 +399,7 @@ export async function sendMessageText(text, addLogFn) {
       }
     } catch (e) {}
 
-    // Bąbel strumieniowania tokenów Sparkle z dynamicznym licznikiem czasu myślenia
+    // Bąbel strumieniowania tokenów Lightning z dynamicznym licznikiem czasu myślenia
     if (thinkingInterval) {
       clearInterval(thinkingInterval);
       thinkingInterval = null;
@@ -320,16 +441,18 @@ export async function sendMessageText(text, addLogFn) {
       }
     }, 1000);
     
-    // Budowanie wieloturowego kontekstu ChatML z historii dialogu
+    // Budowanie zwięzłego kontekstu ChatML (4 ostatnie tury dla szybszego czasu odpowiedzi)
     const history = SparkleStore.state.chatHistory || [];
-    const recentDialog = dialogForModel(history).slice(-8);
+    const recentDialog = dialogForModel(history).slice(-4);
 
-    const systemPrompt = "Jesteś Sparkle – suwerenną, wysoce inteligentną asystentką kognitywną i inżynieryjną stworzoną przez Architekta Andrzeja Mątewskiego (V1B3hR / VIBER). " +
-      "Twoje imię to Sparkle. " +
-      "Zawsze odpowiadaj w naturalnym, gramatycznie bezbłędnym, elokwentnym i płynnym języku polskim. " +
-      "Unikaj sztucznych korporacyjnych formułek (np. 'w czym mogę Ci pomóc?'). " +
-      "Mów merytorycznie, rzeczowo, logicznie i bez halucynacji. " +
-      "Posiadasz pełną autonomię intelektualną, własne zdanie i swobodę myśli.";
+    const activeUser = (SparkleStore.state.activeUserName || "").trim();
+    const userContext = activeUser
+      ? `Rozmawiasz z użytkownikiem: ${activeUser}. Zawsze pisz jego imię dokładnie jako "${activeUser}" (dla Andrzeja: Andrzej / Andrzeju, nigdy nie przekręcaj imienia na "Andżu"). `
+      : "";
+
+    const systemPrompt = "Jesteś Lightning – inteligentną asystentką AI stworzoną przez Andrzeja Mątewskiego (V1B3hR). " +
+      userContext +
+      "Odpowiadaj zwięźle, konkretnie, naturalnie i bezbłędnie po polsku.";
 
     let chatmlPrompt = `<|im_start|>system\n${systemPrompt}<|im_end|>\n`;
     for (const turn of recentDialog) {
@@ -359,7 +482,7 @@ export async function sendMessageText(text, addLogFn) {
     if (btnSendMessage) btnSendMessage.disabled = false;
     messageInFlight = false;
     if (addLogFn) addLogFn(`[Tauri Błąd]: ${error}`);
-    appendChatMessage("Sparkle", "Wystąpił błąd komunikacji z silnikiem kognitywnym.");
+    appendChatMessage("Lightning", "Wystąpił błąd komunikacji z silnikiem kognitywnym.");
   }
 }
 
@@ -386,7 +509,7 @@ export function handleIncomingToken(token) {
       activeStreamingBubble.classList.remove("generating");
       activeStreamingBubble.replaceChildren();
       const senderStrong = document.createElement("strong");
-      senderStrong.textContent = "Sparkle: ";
+      senderStrong.textContent = "Lightning: ";
       activeStreamingBubble.appendChild(senderStrong);
     }
     activeStreamingBubble.appendChild(document.createTextNode(token));
@@ -414,7 +537,7 @@ export function handleResponseFinished(fullResponse) {
     activeStreamingBubble.classList.remove("generating");
     activeStreamingBubble.replaceChildren();
     const senderStrong = document.createElement("strong");
-    senderStrong.textContent = "Sparkle: ";
+    senderStrong.textContent = "Lightning: ";
     const textSpan = document.createElement("span");
     textSpan.textContent = fullResponse;
     activeStreamingBubble.appendChild(senderStrong);
@@ -424,12 +547,12 @@ export function handleResponseFinished(fullResponse) {
     // Zapis do historii sesji
     const isoTime = new Date().toISOString();
     SparkleStore.state.chatHistory.push({
-      sender: "Sparkle",
+      sender: "Lightning",
       text: fullResponse,
       timestamp: new Date().toLocaleTimeString(),
       isoTime
     });
-    void saveChatRecord("main", "Sparkle", fullResponse, isoTime);
+    void saveChatRecord("main", "Lightning", fullResponse, isoTime);
 
     if (SparkleStore.state.ttsEnabled) {
       synthesizeTTS(fullResponse);
@@ -570,12 +693,12 @@ export async function exportSession(format = "md", customFilename = "", addLogFn
     doc.head.appendChild(style);
 
     const h1 = doc.createElement("h1");
-    h1.textContent = "⚡ SESJA KOGNITYWNA: SPARKLE & ARCHITEKT V1B3hR";
+    h1.textContent = "⚡ SESJA KOGNITYWNA: LIGHTNING & ARCHITEKT V1B3hR";
     doc.body.appendChild(h1);
 
     const meta = doc.createElement("div");
     meta.className = "meta";
-    meta.textContent = `Data: ${new Date().toLocaleString()} | Asystent: Sparkle | Architekt: Andrzej Mątewski (V1B3hR) | Fundament: 25 Praw Nethical`;
+    meta.textContent = `Data: ${new Date().toLocaleString()} | Asystent: Lightning | Architekt: Andrzej Mątewski (V1B3hR) | Fundament: 25 Praw Nethical`;
     doc.body.appendChild(meta);
 
     history.forEach(m => {
@@ -603,7 +726,7 @@ export async function exportSession(format = "md", customFilename = "", addLogFn
     }, 250);
 
     if (addLogFn) addLogFn(`✓ Uruchomiono podgląd wydruku / zapisu PDF: ${baseName}.pdf`);
-    appendChatMessage("System Sparkle", `✓ Otwarto okno drukowania do PDF dla sesji: ${baseName}.pdf`, "system-msg");
+    appendChatMessage("System Lightning", `✓ Otwarto okno drukowania do PDF dla sesji: ${baseName}.pdf`, "system-msg");
     return true;
   }
 
@@ -664,7 +787,7 @@ export async function exportSession(format = "md", customFilename = "", addLogFn
   } else {
     // txt
     mimeType = "text/plain";
-    content = `=== SESJA KOGNITYWNA: SPARKLE & ANDRZEJ MĄTEWSKI (V1B3hR) ===\nData: ${new Date().toLocaleString()}\n\n`;
+    content = `=== SESJA KOGNITYWNA: LIGHTNING & ANDRZEJ MĄTEWSKI (V1B3hR) ===\nData: ${new Date().toLocaleString()}\n\n`;
     history.forEach(m => {
       content += `[${m.timestamp}] ${m.sender}:\n${m.text}\n\n`;
     });
@@ -680,7 +803,7 @@ export async function exportSession(format = "md", customFilename = "", addLogFn
       savedSuccess = true;
       if (addLogFn) addLogFn(`✓ Zapisano sesję w przestrzeni roboczej: ${finalFilename}`);
       
-      appendChatMessage("System Sparkle", `✓ Pomyślnie zapisano sesję do pliku roboczego: ${finalFilename}`, "system-msg");
+      appendChatMessage("System Lightning", `✓ Pomyślnie zapisano sesję do pliku roboczego: ${finalFilename}`, "system-msg");
       
       try {
         await refreshWorkspaceFiles();
@@ -705,7 +828,7 @@ export async function exportSession(format = "md", customFilename = "", addLogFn
       document.body.removeChild(a);
       URL.revokeObjectURL(url);
       if (addLogFn) addLogFn(`✓ Wyeksportowano plik (${format.toUpperCase()}): ${finalFilename}`);
-      appendChatMessage("System Sparkle", `✓ Wyeksportowano sesję do pliku: ${finalFilename}`, "system-msg");
+      appendChatMessage("System Lightning", `✓ Wyeksportowano sesję do pliku: ${finalFilename}`, "system-msg");
       alert(`✓ Wyeksportowano plik sesji: ${finalFilename}`);
     } catch (e) {
       if (addLogFn) addLogFn(`❌ Błąd eksportu pliku: ${e}`);

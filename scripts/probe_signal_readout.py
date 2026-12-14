@@ -30,8 +30,8 @@ def collect(template, seed):
         with torch.random.fork_rng(devices=[]):
             reverse = observe(alternate, swapped)
         normal = observe(model, batch)
-        features.append([torch.stack(pair, dim=1) for pair in zip(normal, reverse)])
-    return [torch.cat(parts) for parts in zip(*features)], torch.stack((labels, 1-labels), dim=1)
+        features.append([torch.stack(pair, dim=1) for pair in zip(normal, reverse, strict=True)])
+    return [torch.cat(parts) for parts in zip(*features, strict=True)], torch.stack((labels, 1-labels), dim=1)
 
 
 def probe(train, labels, test):

@@ -5,7 +5,7 @@
 > **Główny Architekt & Twórca**: Andrzej Mątewski (V1B3hR / VIBER)  
 > **Partner Kognitywny & Asystent**: Antigravity  
 
-Niniejszy dokument stanowi **centralną bazę zbiorczą** i ujednolicony portal nawigacyjny dla wszystkich dokumentacji, specyfikacji technicznych, modeli fizycznych, zasad etycznych oraz planów rozwojowych projektu **Błyskawica & SPARKLE V10**.
+Niniejszy dokument stanowi **centralną bazę zbiorczą** i ujednolicony portal nawigacyjny dla wszystkich dokumentacji, specyfikacji technicznych, modeli fizycznych, zasad etycznych oraz planów rozwojowych projektu **Lightning** *(wcześniej Błyskawica / SPARKLE)*.
 
 Po błędzie pamięci lub zaniku zasilania: [diagnostyka WAL i granice odzyskiwania](technical/POWER_LOSS_AND_WAL_RECOVERY.md).
 
@@ -24,7 +24,7 @@ graph TD
     HUB --> M5["Moduł 5: Trening, Dane i CLI"]
     HUB --> M6["Moduł 6: Jakość, Testy i Benchmarki"]
     HUB --> M7["Moduł 7: Etyka Nethical i Immunitet"]
-    HUB --> M8["Moduł 8: Powłoka Desktopowa SPARKLE V10"]
+    HUB --> M8["Moduł 8: Powłoka Desktopowa Lightning"]
     HUB --> M9["Moduł 9: Multimedia i Strumieniowanie"]
     HUB --> M10["Moduł 10: Plan remediacji i roadmapy historyczne"]
 ```
@@ -131,7 +131,7 @@ Architektura bezpieczeństwa operacyjnego, suwerenności danych i nadrzędnego n
 
 ---
 
-## 🖥️ Moduł 8: Powłoka Desktopowa SPARKLE V10
+## 🖥️ Moduł 8: Powłoka Desktopowa Lightning
 
 Lokalna suwerenność kognitywna w nowoczesnej powłoce desktopowej:
 
@@ -142,7 +142,7 @@ Lokalna suwerenność kognitywna w nowoczesnej powłoce desktopowej:
 - **[V11.3: Asynchroniczny Sen Kognitywny i EWC](technical/V11_3_ASYNC_EWC_SLEEP.md)** — Natywny moduł automatycznej konsolidacji wektorów zaskoczenia w Rust (`ewc_sleep.rs`), model zagrożeń fail-closed i pieczęć integralności wag.
 - **[V11.4: Formalna Bramka Etyczna 25 Praw](technical/V11_4_NETHICAL_FORMAL_GATEWAY.md)** — Deterministyczna bramka aksjomatów 25 Praw Nethical w czystym Ruście (`nethical_gateway.rs`) z dowodami SHA-256 i wymuszeniem uprawnień w IPC.
 - **[Przewodnik SPARKLE Desktop V10](phases/v10_standalone_shell/README.md)** — Architektura Rust Candle + Tauri v2.
-- **[Skrypt Uruchomieniowy Desktopu](../Uruchom_Sparkle.bat)** — Jednoklikowe uruchomienie środowiska offline w systemie Windows.
+- **[Skrypt Uruchomieniowy Desktopu](../Uruchom_Lightning.bat)** — Jednoklikowe uruchomienie środowiska offline Lightning w systemie Windows.
 - **[Weryfikacja Narzędzi Środowiskowych](../setup_environment.ps1)** — Skrypt PowerShell sprawdzający kompilatory Python, Rust/Cargo, Node.js oraz wagi modeli.
 - **[Pobieranie Modelu Qwen 2.5 Coder GGUF](../scripts/download_qwen_model.py)** — Narzędzie przygotowania lokalnego modelu językowego offline.
 

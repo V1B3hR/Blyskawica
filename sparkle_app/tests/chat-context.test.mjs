@@ -35,3 +35,14 @@ test("every backend rejection response prevents replay of that turn", async () =
     assert.deepEqual(dialogForModel([user("atak"), bot(message), user("bezpieczne")]).map((item) => item.text), ["bezpieczne"]);
   }
 });
+
+test("Lightning assistant turns are recognized alongside legacy Sparkle turns", () => {
+  const history = [
+    user("cześć"),
+    { sender: "Lightning", text: "cześć!" },
+    user("co dalej?"),
+    { sender: "Lightning", text: "Żądanie zostało odrzucone przez kontrolę bezpieczeństwa." },
+    user("ok"),
+  ];
+  assert.deepEqual(dialogForModel(history).map((item) => item.text), ["cześć", "cześć!", "ok"]);
+});

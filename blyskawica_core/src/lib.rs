@@ -1,9 +1,11 @@
 pub mod aegis_psyche_onnx;
 pub mod aegis_sentinel;
+pub mod alive_loop;
 pub mod anomaly_loop;
 pub mod cognitive_heartbeat;
 pub mod cognitive_llm;
 pub mod cognitive_shield;
+pub mod compute_backend;
 pub mod cra_contract;
 pub mod embedder;
 pub mod ewc_sleep;

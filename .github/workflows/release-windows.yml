@@ -6,6 +6,7 @@ on:
       - 'v*'
     branches:
       - main
+      - feat/cognitive-core-enhancements
   workflow_dispatch:
 
 jobs:
@@ -15,6 +16,11 @@ jobs:
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v7
+
+      - name: Setup Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
 
       - name: Setup Node.js
         uses: actions/setup-node@v7
@@ -38,6 +44,9 @@ jobs:
       - name: Run Blyskawica Core Rust Tests
         run: cargo test --locked --manifest-path blyskawica_core/Cargo.toml
 
+      - name: Run Tauri Backend Rust Tests
+        run: cargo test --locked --manifest-path sparkle_app/src-tauri/Cargo.toml --lib
+
       - name: Install Frontend Dependencies & Run Regression Tests
         working-directory: sparkle_app
         run: |
@@ -46,12 +55,22 @@ jobs:
 
       - name: Build Standalone Tauri Desktop Application & Installers (ADR 0002)
         working-directory: sparkle_app
+        env:
+          RUSTFLAGS: "-C target-feature=+avx2,+fma"
         run: npx tauri build
 
-      - name: Upload Windows Installer Artifacts
+      - name: Build Microsoft Store MSIX Package (64-bit)
+        run: |
+          New-Item -ItemType Directory -Force -Path target\release | Out-Null
+          Copy-Item sparkle_app\src-tauri\target\release\sparkle_app.exe target\release\sparkle_app.exe -Force
+          python scripts/build_msix_package.py
+
+      - name: Upload Windows Release, Binary & MSIX Artifacts
         uses: actions/upload-artifact@v7
         with:
-          name: Lightning-VIBE-IDE-Windows-Installers
+          name: Lightning-V11-Windows-64bit-Release
           path: |
+            sparkle_app/src-tauri/target/release/sparkle_app.exe
+            dist/Lightning_11.0.0_x64.msix
             sparkle_app/src-tauri/target/release/bundle/nsis/*.exe
             sparkle_app/src-tauri/target/release/bundle/msi/*.msi

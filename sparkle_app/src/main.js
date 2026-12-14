@@ -83,6 +83,10 @@ function initOptionsModule() {
   const btnQuickExport = document.getElementById("btn-quick-export");
   const btnDoExportSession = document.getElementById("btn-do-export-session");
   const exportFilenameInput = document.getElementById("export-filename");
+  const activeUserNameInput = document.getElementById("active-user-name-input");
+  const btnSaveUserName = document.getElementById("btn-save-user-name");
+  const aliveProfileSummary = document.getElementById("alive-profile-summary");
+  const computeDevicesSummary = document.getElementById("compute-devices-summary");
   const btnRefreshDataInventory = document.getElementById("btn-refresh-data-inventory");
   const btnClearRecreatableArtifacts = document.getElementById("btn-clear-recreatable-artifacts");
   const btnClearDerivedMemory = document.getElementById("btn-clear-derived-memory");
@@ -385,6 +389,64 @@ function initOptionsModule() {
       } catch (error) {
         addLog(`[Dane lokalne]: ${error}`);
       }
+    });
+  }
+
+  const refreshAliveProfile = async () => {
+    try {
+      const profile = await invoke("get_alive_profile");
+      if (profile) {
+        SparkleStore.update("aliveProfile", profile);
+        SparkleStore.update("activeUserName", profile.active_user || "");
+        if (activeUserNameInput && !activeUserNameInput.value) {
+          activeUserNameInput.value = profile.active_user || "";
+        }
+        if (aliveProfileSummary) {
+          aliveProfileSummary.textContent = `Rozmówca: ${profile.active_user} | Faza: ${profile.phase} | Energia: ${profile.energy}% | Wspomnienia: ${profile.memory_count} | Twórca: ${profile.creator}`;
+        }
+      }
+    } catch (_) {
+      // Podgląd przeglądarkowy lub brak gotowego backendu
+    }
+  };
+
+  if (btnSaveUserName && activeUserNameInput) {
+    btnSaveUserName.addEventListener("click", async () => {
+      const name = activeUserNameInput.value.trim();
+      if (!name) return;
+      try {
+        const profile = await invoke("set_active_user_name", { name });
+        SparkleStore.update("aliveProfile", profile);
+        SparkleStore.update("activeUserName", profile.active_user || name);
+        if (aliveProfileSummary) {
+          aliveProfileSummary.textContent = `Rozmówca: ${profile.active_user} | Faza: ${profile.phase} | Energia: ${profile.energy}% | Wspomnienia: ${profile.memory_count} | Twórca: ${profile.creator}`;
+        }
+        addLog(`[Profil]: Zapamiętano imię rozmówcy: ${profile.active_user}`);
+      } catch (error) {
+        addLog(`[Profil Błąd]: ${error}`);
+      }
+    });
+  }
+  const refreshComputeDevices = async () => {
+    try {
+      const caps = await invoke("get_compute_devices");
+      if (caps && computeDevicesSummary) {
+        const gpuList = Array.isArray(caps.gpus) && caps.gpus.length > 0
+          ? caps.gpus.map((g) => `${g.name} (${g.device_type})`).join(", ")
+          : "brak wykrytego GPU Vulkan";
+        computeDevicesSummary.textContent = `Aktywny silnik: ${caps.active_device_label} | Architektura: ${caps.architecture} | Wykryte GPU: ${gpuList}`;
+      }
+    } catch (_) {
+      if (computeDevicesSummary) {
+        computeDevicesSummary.textContent = "Aktywny silnik: CPU 64-bit (podgląd lub brak natywnej powłoki).";
+      }
+    }
+  };
+  void refreshAliveProfile();
+  if (btnOpenOptions) {
+    btnOpenOptions.addEventListener("click", () => {
+      void refreshAliveProfile();
+      void refreshComputeDevices();
     });
   }
 

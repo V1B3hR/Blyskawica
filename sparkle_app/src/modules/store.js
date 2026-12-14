@@ -19,7 +19,9 @@ export const SparkleStore = {
     activeStreamingBubble: null,
     workspacePath: ".",
     ttsEnabled: false,
-    cognitiveName: "Sparkle",
+    cognitiveName: "Lightning",
+    activeUserName: "",
+    aliveProfile: null,
     chatHistory: []
   },
   listeners: [],

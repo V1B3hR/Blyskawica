@@ -291,6 +291,7 @@ def test_training_checkpoint_and_public_evaluation(tmp_path, monkeypatch):
 
 def test_signal_pairs_are_balanced_reproducible_and_independent():
     import torch
+
     from adaptiveneuralnetwork.data.signal_pairs import signal_pairs
 
     inputs, labels = signal_pairs(512, 42).tensors
@@ -306,6 +307,7 @@ def test_signal_pairs_are_balanced_reproducible_and_independent():
 
 def test_matched_signal_training_sets():
     import torch
+
     from adaptiveneuralnetwork.data.signal_pairs import double_signal_pairs, signal_pairs
 
     base = signal_pairs(512, 42)
@@ -323,7 +325,9 @@ def test_matched_signal_training_sets():
 
 def test_signed_mean_changes_only_model_readout():
     from dataclasses import replace
+
     import torch
+
     from adaptiveneuralnetwork.api.config import AdaptiveConfig
     from adaptiveneuralnetwork.api.model import AdaptiveModel
 

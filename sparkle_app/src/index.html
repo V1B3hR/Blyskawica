@@ -1,5 +1,6 @@
 <!DOCTYPE html>
 <html lang="pl">
+
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -7,13 +8,15 @@
   <link rel="stylesheet" href="styles.css">
   <script type="module" src="/main.js" defer></script>
 </head>
+
 <body class="level-2">
   <!-- Startup Overlay -->
   <div id="startup-overlay" class="startup-overlay">
     <div class="startup-card">
       <span class="startup-logo">⚡</span>
       <h2>INICJALIZACJA LIGHTNING V11</h2>
-      <p class="startup-subtitle">Zogniskowana przestrzeń robocza AI do myślenia, kodowania i kolaboracji — zasilana żywym rdzeniem kognitywnym</p>
+      <p class="startup-subtitle">Zogniskowana przestrzeń robocza AI do myślenia, kodowania i kolaboracji — zasilana
+        żywym rdzeniem kognitywnym</p>
       <div class="startup-steps">
         <div id="step-backend" class="step pending">Połączenie z natywną powłoką Lightning (Rust/Tauri)...</div>
         <div id="step-model-engine" class="step pending">Weryfikacja natywnego silnika Candle / modeli GGUF...</div>
@@ -21,14 +24,15 @@
       </div>
       <div id="startup-warning" class="startup-warning hidden">
         <p>⚠️ Nie można połączyć się z podsystemem Tauri Core.</p>
-        <p class="warning-instruction">Upewnij się, że aplikacja Lightning została uruchomiona prawidłowo w środowisku desktopowym.</p>
+        <p class="warning-instruction">Upewnij się, że aplikacja Lightning została uruchomiona prawidłowo w środowisku
+          desktopowym.</p>
         <button id="btn-retry-connection" class="control-btn accent">Spróbuj ponownie</button>
       </div>
     </div>
   </div>
 
   <div class="glass-bg"></div>
-  
+
   <div class="app-container">
     <!-- Header -->
     <header class="app-header">
@@ -38,43 +42,56 @@
         <span class="version-tag">V11.0</span>
       </div>
       <div class="status-area">
-        <div id="quantum-coherence-badge" class="telemetry-badge" style="border-color: #38bdf8; color: #bae6fd;" title="Kwantowe Splątanie & Koherencja Fazowa">⚛️ Splątanie: 94%</div>
-        <div id="aegis-sentinel-badge" class="telemetry-badge" style="border-color: #10b981; color: #6ee7b7;" title="Tarcza Suwerenności Windows (Aegis Sentinel)">🛡️ Aegis: Aktywna (100%)</div>
-        <div id="hw-telemetry-badge" class="telemetry-badge" title="Użycie zasobów systemowych">CPU: ... | RAM: ...</div>
+        <div id="quantum-coherence-badge" class="telemetry-badge" style="border-color: #38bdf8; color: #bae6fd;"
+          title="Kwantowe Splątanie & Koherencja Fazowa">⚛️ Splątanie: 94%</div>
+        <div id="aegis-sentinel-badge" class="telemetry-badge" style="border-color: #10b981; color: #6ee7b7;"
+          title="Tarcza Suwerenności Windows (Aegis Sentinel)">🛡️ Aegis: Aktywna (100%)</div>
+        <div id="hw-telemetry-badge" class="telemetry-badge" title="Użycie zasobów systemowych">CPU: ... | RAM: ...
+        </div>
         <div id="engine-status-indicator" class="status-indicator idle"></div>
         <span id="engine-status-text">Silnik nieaktywny</span>
-        <button id="btn-open-options" class="control-btn small" title="Opcje, Akcelerator i Zapis sesji" style="border-color: rgba(0, 210, 255, 0.4); color: #a5f3fc;">⚙️ OPCJE</button>
+        <button id="btn-open-options" class="control-btn small" title="Opcje, Akcelerator i Zapis sesji"
+          style="border-color: rgba(0, 210, 255, 0.4); color: #a5f3fc;">⚙️ OPCJE</button>
         <button id="btn-start-engine" class="control-btn accent">URUCHOM RDZEŃ</button>
       </div>
     </header>
 
     <!-- Main Workspace Split Container -->
     <main class="split-container">
-      
+
       <!-- LEFT PANEL: Lightning Chat & Neurochemistry -->
       <section class="panel left-panel">
         <div class="panel-header">
           <h2>LIGHTNING COGNITIVE HUB</h2>
           <div class="panel-actions" style="display: flex; gap: 8px; align-items: center;">
-            <button id="btn-quick-export" class="small-btn" title="Zachowaj rozmowę (Markdown / Tekst / JSON / PDF)">💾 ZAPISZ</button>
+            <button id="btn-quick-export" class="small-btn" title="Zachowaj rozmowę (Markdown / Tekst / JSON / PDF)">💾
+              ZAPISZ</button>
             <span class="neuro-pulse">Pulse: OK</span>
           </div>
         </div>
-        
+
         <div class="chat-container">
-          <div id="chat-autosave-status" role="status" title="Rozmowy są zapisywane lokalnie w postaci jawnej i odtwarzane przy uruchomieniu. Usunięcie w danych R2." style="font-size: 11px; padding: 4px 10px;">Autozapis rozmów: inicjalizacja…</div>
+          <div id="chat-autosave-status" role="status"
+            title="Rozmowy są zapisywane lokalnie w postaci jawnej i odtwarzane przy uruchomieniu. Usunięcie w danych R2."
+            style="font-size: 11px; padding: 4px 10px;">Autozapis rozmów: inicjalizacja…</div>
           <div id="chat-messages" class="chat-messages">
             <div class="message system-msg">
-              <strong>System Lightning:</strong> Zogniskowana przestrzeń robocza AI do myślenia, kodowania i kolaboracji — zasilana żywym rdzeniem kognitywnym.
+              <strong>System Lightning:</strong> Zogniskowana przestrzeń robocza AI do myślenia, kodowania i kolaboracji
+              — zasilana żywym rdzeniem kognitywnym.
             </div>
             <div class="message system-msg">
-              Witaj w kokpicie kognitywnym Lightning V11. Uruchom rdzeń kognitywny, aby wybudzić silnik neurochemiczny i rozpocząć sesję.
+              Witaj w kokpicie kognitywnym Lightning V11. Uruchom rdzeń kognitywny, aby wybudzić silnik neurochemiczny i
+              rozpocząć sesję.
             </div>
           </div>
           <div class="chat-input-area">
             <input type="text" id="chat-input" placeholder="Napisz do Lightning..." disabled>
+            <button id="btn-web-search" class="small-btn"
+              title="Wyszukaj w internecie (wymaga Trybu Online i zgody w Opcjach)" style="white-space: nowrap;">🌐
+              SZUKAJ</button>
             <button id="btn-send-message" disabled>WYŚLIJ</button>
-            <button id="btn-cancel-generation" class="btn-cancel" style="display: none;" title="Zatrzymaj generowanie (Esc)">STOP</button>
+            <button id="btn-cancel-generation" class="btn-cancel" style="display: none;"
+              title="Zatrzymaj generowanie (Esc)">STOP</button>
           </div>
         </div>
 
@@ -154,11 +171,10 @@
       <section class="panel right-panel">
         <div class="tabs-header">
           <button id="tab-btn-workspace" class="tab-btn active" data-tab="tab-workspace">WORKSPACE & EXPLORER</button>
-          <button id="tab-btn-guests" class="tab-btn" data-tab="tab-guests">GUEST COLLABORATION</button>
-          <button id="tab-btn-spore" class="tab-btn" data-tab="tab-spore">PROJEKCJA CPU</button>
-          <button id="tab-btn-yant" class="tab-btn" data-tab="tab-yant">16x16 CYMATICS</button>
+          <button id="tab-btn-guests" class="tab-btn" data-tab="tab-guests">GOŚCIE AI (DYSKUSJA)</button>
           <button id="tab-btn-ledger" class="tab-btn" data-tab="tab-ledger">🛡️ KWARANTANNA & LEDGER</button>
-          <button id="tab-btn-shadow-forge" class="tab-btn" data-tab="tab-shadow-forge">🔨 TABLICA CIENI & KUŹNIA</button>
+          <button id="tab-btn-shadow-forge" class="tab-btn" data-tab="tab-shadow-forge">🔨 TABLICA CIENI &
+            KUŹNIA</button>
         </div>
 
         <!-- Tab 1: Workspace & Code Editor -->
@@ -167,12 +183,13 @@
             <!-- File Explorer Sidebar -->
             <div class="file-explorer">
               <h4>Eksplorator Plików</h4>
-              <button id="btn-refresh-files" class="small-btn" style="margin-bottom: 8px; width: 100%;">Odśwież listę</button>
+              <button id="btn-refresh-files" class="small-btn" style="margin-bottom: 8px; width: 100%;">Odśwież
+                listę</button>
               <div id="file-list" class="file-list">
                 <div class="file-item empty">Brak plików (Uruchom silnik)</div>
               </div>
             </div>
-            
+
             <!-- Code Editor Area -->
             <div class="editor-area">
               <div class="editor-toolbar">
@@ -183,13 +200,16 @@
                   <button id="btn-save-file" class="control-btn small" disabled>ZAPISZ</button>
                   <button id="btn-save-as-file" class="control-btn small" disabled>ZAPISZ JAKO</button>
                   <button id="btn-delete-file" class="control-btn small" disabled>USUŃ PLIK</button>
-                  <button id="btn-explain-code" class="control-btn small" title="Wyjaśnij zaznaczony fragment kodu" style="border-color: #00f0ff; color: #00f0ff;">✨ WYJAŚNIJ</button>
-                  <button id="btn-format-code" class="control-btn small" title="Sformatuj wcięcia i spacje">FORMATUJ</button>
+                  <button id="btn-explain-code" class="control-btn small" title="Wyjaśnij zaznaczony fragment kodu"
+                    style="border-color: #00f0ff; color: #00f0ff;">✨ WYJAŚNIJ</button>
+                  <button id="btn-format-code" class="control-btn small"
+                    title="Sformatuj wcięcia i spacje">FORMATUJ</button>
                   <input type="file" id="native-file-picker" style="display:none;" accept="*/*">
                 </div>
               </div>
               <div class="editor-container">
-                <textarea id="code-editor" class="code-textarea" placeholder="// Wybierz plik z eksploratora po lewej lub utwórz nowy kod..." disabled></textarea>
+                <textarea id="code-editor" class="code-textarea"
+                  placeholder="// Wybierz plik z eksploratora po lewej lub utwórz nowy kod..." disabled></textarea>
               </div>
             </div>
           </div>
@@ -199,15 +219,34 @@
         <div id="tab-guests" class="tab-content">
           <div class="guest-collab-layout">
             <div class="guest-setup">
-              <h3>Recenzent-gość</h3>
-              <p id="guest-review-status" role="status">Recenzje zewnętrzne są niedostępne w tej wersji.</p>
+              <h3>Zaproszeni Goście AI</h3>
+              <p id="guest-review-status" role="status">Wybierz Gościa AI (wymaga Trybu Online i zgody w Opcjach ⚙️).
+              </p>
+              <div style="display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; align-items: center;">
+                <select id="guest-provider-select"
+                  style="padding: 7px 10px; border-radius: 6px; border: 1px solid var(--glass-border); background: rgba(15, 23, 42, 0.9); color: #fff; font-size: 12px;">
+                  <option value="gemini">Google Gemini 2.5 Flash</option>
+                  <option value="openai">OpenAI GPT-4o mini</option>
+                  <option value="claude">Anthropic Claude Sonnet 4</option>
+                  <option value="deepseek">DeepSeek Chat</option>
+                  <option value="ollama">Ollama (Lokalny serwer — bez klucza)</option>
+                </select>
+                <input type="password" id="guest-api-key-input"
+                  placeholder="Klucz API wybranego Gościa (zapisywany w sejfie)..."
+                  style="flex: 1; min-width: 180px; padding: 7px 10px; border-radius: 6px; border: 1px solid var(--glass-border); background: rgba(0, 0, 0, 0.35); color: #fff; font-size: 12px;">
+                <button id="btn-save-guest-key" class="control-btn small" type="button">🔐 ZAPISZ KLUCZ</button>
+              </div>
               <div style="display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px;">
-                <button id="btn-check-guest" class="control-btn">SPRAWDŹ DOSTĘPNOŚĆ</button>
-                <button id="btn-export-guest-collab" class="control-btn small">💾 EKSPORTUJ SESJĘ GOŚCIA</button>
-                <button id="btn-close-guest-collab" class="control-btn small" style="border-color: rgba(239, 68, 68, 0.4); color: #fca5a5;">✕ ZAMKNIJ SESJĘ</button>
+                <button id="btn-check-guest" class="control-btn small" type="button">SPRAWDŹ DOSTĘPNOŚĆ</button>
+                <button id="btn-guest-review-chat" class="control-btn small accent" type="button">✨ POPROŚ GOŚCIA O
+                  RECENZJĘ</button>
+                <button id="btn-export-guest-collab" class="control-btn small" type="button">💾 EKSPORTUJ SESJĘ
+                  GOŚCIA</button>
+                <button id="btn-close-guest-collab" class="control-btn small" type="button"
+                  style="border-color: rgba(239, 68, 68, 0.4); color: #fca5a5;">✕ WYCZYŚĆ WIDOK</button>
               </div>
             </div>
-            
+
             <div class="split-chat-view">
               <div class="split-pane pane-primary">
                 <h4>Główna rozmowa (Lightning)</h4>
@@ -216,67 +255,28 @@
                 </div>
               </div>
               <div class="split-pane pane-guest">
-                <h4>Historia gościa</h4>
-                <p>Wpisy ze starszych wersji mogą zawierać symulowane wypowiedzi.</p>
+                <h4>Odpowiedzi Gościa AI</h4>
                 <div id="guest-chat-stream" class="chat-messages-mini"></div>
               </div>
             </div>
 
-            <!-- Multi-Dispatch Centrum Dyspaczerskie -->
-            <div class="collab-dispatch-card" style="margin-top: 14px; padding: 12px 16px; background: rgba(15, 23, 42, 0.7); border: 1px solid var(--glass-border); border-radius: 8px;">
-              <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; flex-wrap: wrap; gap: 8px;">
+            <!-- Centrum Dyspaczerskie -->
+            <div class="collab-dispatch-card"
+              style="margin-top: 14px; padding: 12px 16px; background: rgba(15, 23, 42, 0.7); border: 1px solid var(--glass-border); border-radius: 8px;">
+              <div
+                style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; flex-wrap: wrap; gap: 8px;">
                 <h4 style="margin: 0; color: #00d2ff; font-size: 13px; display: flex; align-items: center; gap: 6px;">
-                  <span>📡</span> WIADOMOŚĆ DO LIGHTNING
+                  <span>📡</span> WIADOMOŚĆ DO DYSKUSJI
                 </h4>
               </div>
-              <div style="display: flex; gap: 8px;">
-                <input type="text" id="dispatch-message-input" placeholder="Wpisz wiadomość do Lightning…" style="flex: 1; background: rgba(0,0,0,0.3); border: 1px solid var(--glass-border); border-radius: 6px; padding: 8px 12px; color: #fff; font-size: 12px;">
-                <button id="btn-dispatch-send" class="control-btn accent small" style="white-space: nowrap;">WYŚLIJ DO LIGHTNING</button>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <!-- Tab 3: ONNX Spore (Emisariusz) -->
-        <div id="tab-spore" class="tab-content">
-          <div class="spore-layout">
-            <div class="spore-setup">
-              <h3>Lokalna projekcja MLP</h3>
-              <p>Backend Rust wykonuje projekcję na CPU dla 128 losowych wartości. Wykonanie ONNX przez WebGPU jest niedostępne w tej wersji.</p>
-              <button id="btn-spore-run" class="control-btn">URUCHOM PROJEKCJĘ CPU</button>
-              <p id="spore-state-val" role="status">Oczekiwanie na uruchomienie.</p>
-            </div>
-          </div>
-        </div>
-
-        <!-- Tab 4: 16x16 Diamond Yant Cymatics Oscilloscope -->
-        <div id="tab-yant" class="tab-content">
-          <div class="yant-oscilloscope-layout" style="display: flex; flex-direction: column; gap: 20px; padding: 16px;">
-            <div class="yant-header">
-              <h3>OSCYLOSKOP PRAWDY (MACIERZ CYMATYCZNA 16x16 DIAMOND YANT)</h3>
-              <p class="description">Wizualizacja rezonansu kwantowo-semantycznego w czasie rzeczywistym. Symetryczny wzór cymatyczny oznacza czystą prawdę i spójną wiedzę, natomiast dysonans/szum sygnalizuje manipulację lub chaotyczne zapętlenie.</p>
-            </div>
-            
-            <div class="yant-canvas-wrapper" style="display: flex; gap: 24px; align-items: center; justify-content: center;">
-              <canvas id="yant-oscilloscope-canvas" width="320" height="320" style="background: rgba(10, 15, 30, 0.85); border-radius: 12px; border: 2px solid var(--accent); box-shadow: 0 0 20px rgba(0, 240, 255, 0.2); display: block;"></canvas>
-              
-              <div class="yant-metrics-pod" style="display: flex; flex-direction: column; gap: 12px; min-width: 220px;">
-                <div class="metric-card">
-                  <span class="card-label">Indeks Symetrii 2D (S)</span>
-                  <span class="card-value" id="yant-symmetry-val" style="color: #00f0ff; font-weight: 700;">0.6633</span>
-                </div>
-                <div class="metric-card">
-                  <span class="card-label">Stan Oscyloskopu</span>
-                  <span class="card-value" id="yant-status-val" style="color: #00ff88;">Synchronized (Harmonic)</span>
-                </div>
-                <div class="metric-card">
-                  <span class="card-label">Ruchome Koherence 5-HT</span>
-                  <span class="card-value" id="yant-serotonin-val">1.30x</span>
-                </div>
-                <div class="metric-card">
-                  <span class="card-label">Koherencja Mikrotubul (ps)</span>
-                  <span class="card-value" id="yant-microtubule-val" style="color: #c084fc;">Orch OR (Aktywny)</span>
-                </div>
+              <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                <input type="text" id="dispatch-message-input"
+                  placeholder="Wpisz pytanie do Gościa AI lub do Lightning…"
+                  style="flex: 1; min-width: 180px; background: rgba(0,0,0,0.3); border: 1px solid var(--glass-border); border-radius: 6px; padding: 8px 12px; color: #fff; font-size: 12px;">
+                <button id="btn-ask-guest" class="control-btn accent small" type="button"
+                  style="white-space: nowrap;">ZAPYTAJ GOŚCIA AI</button>
+                <button id="btn-dispatch-send" class="control-btn small" type="button"
+                  style="white-space: nowrap;">WYŚLIJ DO LIGHTNING</button>
               </div>
             </div>
           </div>
@@ -287,16 +287,24 @@
           <div class="ledger-container" style="display: flex; flex-direction: column; gap: 16px; height: 100%;">
             <div class="spore-info">
               <h3>🛡️ EPISTEMIC DEFENSE & KWARANTANNA PAMIĘCI</h3>
-              <p class="description">Bufor ochronny Błyskawicy. Wszelkie pojęcia, wektory o wysokim zaskoczeniu (&gt;0.75) oraz niezweryfikowane asercje są izolowane tutaj przed utrwaleniem w grafie HNSW.</p>
-            </div>
-            
-            <div class="ledger-actions-bar" style="display: flex; justify-content: space-between; align-items: center; background: rgba(15, 23, 42, 0.6); padding: 8px 12px; border-radius: 8px; border: 1px solid var(--glass-border);">
-              <span id="quarantine-count-badge" style="font-family: var(--font-family-mono); font-size: 12px; color: var(--text-secondary);">Kolejka kwarantanny: 0 anomalii</span>
-              <button id="btn-force-deep-sleep" class="control-btn small" style="background: rgba(184, 46, 255, 0.2); border-color: #b82eff; color: #f0abfc;">WYMUŚ DEEP SLEEP (KONSOLIDACJA)</button>
+              <p class="description">Bufor ochronny Błyskawicy. Wszelkie pojęcia, wektory o wysokim zaskoczeniu
+                (&gt;0.75) oraz niezweryfikowane asercje są izolowane tutaj przed utrwaleniem w grafie HNSW.</p>
             </div>
 
-            <div id="quarantine-list" class="quarantine-list" style="flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; max-height: 420px; padding: 4px;">
-              <div class="quarantine-empty" style="padding: 24px; text-align: center; color: var(--text-muted); font-size: 13px;">
+            <div class="ledger-actions-bar"
+              style="display: flex; justify-content: space-between; align-items: center; background: rgba(15, 23, 42, 0.6); padding: 8px 12px; border-radius: 8px; border: 1px solid var(--glass-border);">
+              <span id="quarantine-count-badge"
+                style="font-family: var(--font-family-mono); font-size: 12px; color: var(--text-secondary);">Kolejka
+                kwarantanny: 0 anomalii</span>
+              <button id="btn-force-deep-sleep" class="control-btn small"
+                style="background: rgba(184, 46, 255, 0.2); border-color: #b82eff; color: #f0abfc;">WYMUŚ DEEP SLEEP
+                (KONSOLIDACJA)</button>
+            </div>
+
+            <div id="quarantine-list" class="quarantine-list"
+              style="flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; max-height: 420px; padding: 4px;">
+              <div class="quarantine-empty"
+                style="padding: 24px; text-align: center; color: var(--text-muted); font-size: 13px;">
                 Brak zakolejkowanych anomalii. Wszystkie przetworzone wektory pozostają spójne z kotwicą rzeczywistości.
               </div>
             </div>
@@ -305,15 +313,20 @@
 
         <!-- Tab 6: Shadow Board & Tool Forge -->
         <div id="tab-shadow-forge" class="tab-content">
-          <div class="shadow-forge-layout" style="display: flex; flex-direction: column; gap: 16px; height: 100%; padding: 8px;">
-            <div class="forge-header" style="display: flex; justify-content: space-between; align-items: center; background: rgba(15, 23, 42, 0.7); padding: 12px 16px; border-radius: 8px; border: 1px solid var(--glass-border);">
+          <div class="shadow-forge-layout"
+            style="display: flex; flex-direction: column; gap: 16px; height: 100%; padding: 8px;">
+            <div class="forge-header"
+              style="display: flex; justify-content: space-between; align-items: center; background: rgba(15, 23, 42, 0.7); padding: 12px 16px; border-radius: 8px; border: 1px solid var(--glass-border);">
               <div>
-                <h3 style="margin: 0; color: #00f0ff; font-size: 14px;">TABLICA CIENI & KOWADŁO KOGNITYWNE (SHADOW-BOARD FORGE)</h3>
-                <p style="margin: 4px 0 0 0; color: var(--text-secondary); font-size: 12px;">Wiszące narzędzia MCP oraz puste cienie czekające na automatyczne wykucie na kowadle.</p>
+                <h3 style="margin: 0; color: #00f0ff; font-size: 14px;">TABLICA CIENI & KOWADŁO KOGNITYWNE (SHADOW-BOARD
+                  FORGE)</h3>
+                <p style="margin: 4px 0 0 0; color: var(--text-secondary); font-size: 12px;">Wiszące narzędzia MCP oraz
+                  puste cienie czekające na automatyczne wykucie na kowadle.</p>
               </div>
               <button id="btn-refresh-shadow-board" class="control-btn small">ODŚWIEŻ TABLICĘ</button>
             </div>
-            <div id="shadow-board-grid" class="shadow-grid" style="flex: 1; overflow-y: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; padding: 4px;">
+            <div id="shadow-board-grid" class="shadow-grid"
+              style="flex: 1; overflow-y: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; padding: 4px;">
               <!-- Dynamic Tool Slots & Empty Silhouettes -->
             </div>
           </div>
@@ -324,76 +337,110 @@
 
     <!-- Options & Export Modal -->
     <div id="options-modal" class="startup-overlay hidden">
-      <div class="startup-card options-modal-card" style="max-width: 600px; text-align: left; background: rgba(15, 23, 42, 0.92); border: 1px solid rgba(0, 210, 255, 0.3); box-shadow: 0 20px 60px rgba(0, 0, 0, 0.7), 0 0 30px rgba(0, 210, 255, 0.15);">
-        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; border-bottom: 1px solid var(--glass-border); padding-bottom: 12px;">
+      <div class="startup-card options-modal-card"
+        style="max-width: 600px; text-align: left; background: rgba(15, 23, 42, 0.92); border: 1px solid rgba(0, 210, 255, 0.3); box-shadow: 0 20px 60px rgba(0, 0, 0, 0.7), 0 0 30px rgba(0, 210, 255, 0.15);">
+        <div
+          style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; border-bottom: 1px solid var(--glass-border); padding-bottom: 12px;">
           <h2 style="font-size: 18px; margin: 0; color: #00d2ff; display: flex; align-items: center; gap: 8px;">
             <span>⚙️</span> OPCJE & USTAWIENIA SYSTEMU
           </h2>
-          <button id="btn-close-options" class="small-btn" title="Zamknij (Esc lub kliknij w tło)" style="padding: 6px 12px; font-size: 14px; cursor: pointer; border-color: rgba(0, 210, 255, 0.4); color: #fff;">✕</button>
+          <button id="btn-close-options" class="small-btn" title="Zamknij (Esc lub kliknij w tło)"
+            style="padding: 6px 12px; font-size: 14px; cursor: pointer; border-color: rgba(0, 210, 255, 0.4); color: #fff;">✕</button>
+        </div>
+
+        <!-- Section 0: Profil użytkownika & AliveLoopNode -->
+        <div class="options-section" style="margin-bottom: 20px;">
+          <h4
+            style="color: var(--text-primary); font-size: 13px; margin-bottom: 6px; display: flex; align-items: center; gap: 6px;">
+            <span>👤</span> PROFIL UŻYTKOWNIKA &amp; ŻYWE SERCE LIGHTNING
+          </h4>
+          <p style="font-size: 11px; color: var(--text-muted); margin-bottom: 8px;">
+            Twórcą Lightning jest Andrzej Mątewski (V1B3hR). Podaj swoje imię, aby Lightning pamiętał, z kim rozmawia:
+          </p>
+          <div style="display: flex; gap: 8px; align-items: center; margin-bottom: 8px;">
+            <input type="text" id="active-user-name-input" maxlength="64" placeholder="Np. Twoje imię..."
+              style="flex: 1; padding: 8px 10px; border-radius: 6px; border: 1px solid rgba(255,255,255,0.15); background: rgba(15,23,42,0.8); color: var(--text-primary); font-size: 12px;">
+            <button id="btn-save-user-name" class="small-btn accent" type="button">Zapisz imię</button>
+          </div>
+          <div id="alive-profile-summary" style="font-size: 11px; color: var(--text-muted);">
+            Stan AliveLoop: oczekiwanie na silnik...
+          </div>
         </div>
 
         <!-- Section 1: Compute Engine (GPU vs CPU) -->
         <div class="options-section" style="margin-bottom: 20px;">
-          <h4 style="color: var(--text-primary); font-size: 13px; margin-bottom: 6px; display: flex; align-items: center; gap: 6px;">
-            <span>⚡</span> JEDNOSTKA OBLICZENIOWA (COMPUTE ACCELERATOR)
+          <h4
+            style="color: var(--text-primary); font-size: 13px; margin-bottom: 6px; display: flex; align-items: center; gap: 6px;">
+            <span>⚡</span> JEDNOSTKA OBLICZENIOWA (64-BIT GPU / CPU)
           </h4>
-          <p style="font-size: 11px; color: var(--text-secondary); margin-bottom: 10px;">
-            Natywny backend tej wersji wykonuje lokalną inferencję na CPU.
+          <p id="compute-devices-summary" style="font-size: 11px; color: var(--text-secondary); margin-bottom: 10px;">
+            Sprawdzanie dostępnych kart graficznych (Vulkan) i procesora 64-bit...
           </p>
         </div>
 
         <!-- Section 2: Audio & Voice Synthesizer -->
         <div class="options-section" style="margin-bottom: 20px;">
-          <h4 style="color: var(--text-primary); font-size: 13px; margin-bottom: 6px; display: flex; align-items: center; gap: 6px;">
+          <h4
+            style="color: var(--text-primary); font-size: 13px; margin-bottom: 6px; display: flex; align-items: center; gap: 6px;">
             <span>🔊</span> DŹWIĘK I SYNTEZA MOWY (TTS)
           </h4>
-          <label style="display: flex; align-items: center; gap: 12px; padding: 10px 14px; background: rgba(255, 255, 255, 0.02); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 8px; cursor: pointer;">
+          <label
+            style="display: flex; align-items: center; gap: 12px; padding: 10px 14px; background: rgba(255, 255, 255, 0.02); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 8px; cursor: pointer;">
             <input type="checkbox" id="chk-enable-tts">
             <div>
-              <div style="font-size: 12px; font-weight: 600; color: var(--text-primary);">Włącz syntezator mowy (Web Speech TTS)</div>
-              <div style="font-size: 11px; color: var(--text-muted);">Domyślnie wyłączony (głos wyciszony). Odpowiedzi Lightning są wyświetlane w oknie dialogu.</div>
+              <div style="font-size: 12px; font-weight: 600; color: var(--text-primary);">Włącz syntezator mowy (Web
+                Speech TTS)</div>
+              <div style="font-size: 11px; color: var(--text-muted);">Domyślnie wyłączony (głos wyciszony). Odpowiedzi
+                Lightning są wyświetlane w oknie dialogu.</div>
             </div>
           </label>
         </div>
 
         <!-- Section 3: Save As / Export Session -->
         <div class="options-section" style="margin-bottom: 20px;">
-          <h4 style="color: var(--text-primary); font-size: 13px; margin-bottom: 6px; display: flex; align-items: center; gap: 6px;">
+          <h4
+            style="color: var(--text-primary); font-size: 13px; margin-bottom: 6px; display: flex; align-items: center; gap: 6px;">
             <span>💾</span> ZACHOWAJ ROZMOWĘ JAKO... (EKSPORT SESJI)
           </h4>
           <p style="font-size: 11px; color: var(--text-secondary); margin-bottom: 8px;">
             Wybierz format eksportu historii dialogu i kodu z Lightning.
           </p>
-          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; margin-bottom: 12px;">
-            <label class="format-card" style="display: flex; align-items: center; gap: 8px; padding: 10px; background: rgba(0, 210, 255, 0.07); border: 1px solid rgba(0, 210, 255, 0.3); border-radius: 6px; cursor: pointer;">
+          <div
+            style="display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; margin-bottom: 12px;">
+            <label class="format-card"
+              style="display: flex; align-items: center; gap: 8px; padding: 10px; background: rgba(0, 210, 255, 0.07); border: 1px solid rgba(0, 210, 255, 0.3); border-radius: 6px; cursor: pointer;">
               <input type="radio" name="export-format" value="md" id="opt-fmt-md" checked>
               <div>
                 <strong style="color: #38bdf8; font-size: 12px;">Markdown (.md)</strong>
                 <div style="font-size: 10px; color: #bae6fd;">★ Domyślny format</div>
               </div>
             </label>
-            <label class="format-card" style="display: flex; align-items: center; gap: 8px; padding: 10px; background: rgba(244, 63, 94, 0.07); border: 1px solid rgba(244, 63, 94, 0.3); border-radius: 6px; cursor: pointer;">
+            <label class="format-card"
+              style="display: flex; align-items: center; gap: 8px; padding: 10px; background: rgba(244, 63, 94, 0.07); border: 1px solid rgba(244, 63, 94, 0.3); border-radius: 6px; cursor: pointer;">
               <input type="radio" name="export-format" value="pdf" id="opt-fmt-pdf">
               <div>
                 <strong style="color: #fb7185; font-size: 12px;">Dokument PDF (.pdf)</strong>
                 <div style="font-size: 10px; color: #fecdd3;">Wydruk sesji do PDF</div>
               </div>
             </label>
-            <label class="format-card" style="display: flex; align-items: center; gap: 8px; padding: 10px; background: rgba(255, 255, 255, 0.02); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 6px; cursor: pointer;">
+            <label class="format-card"
+              style="display: flex; align-items: center; gap: 8px; padding: 10px; background: rgba(255, 255, 255, 0.02); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 6px; cursor: pointer;">
               <input type="radio" name="export-format" value="txt" id="opt-fmt-txt">
               <div>
                 <strong style="color: var(--text-primary); font-size: 12px;">Tekst (.txt)</strong>
                 <div style="font-size: 10px; color: var(--text-muted);">Czysty zapis</div>
               </div>
             </label>
-            <label class="format-card" style="display: flex; align-items: center; gap: 8px; padding: 10px; background: rgba(255, 255, 255, 0.02); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 6px; cursor: pointer;">
+            <label class="format-card"
+              style="display: flex; align-items: center; gap: 8px; padding: 10px; background: rgba(255, 255, 255, 0.02); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 6px; cursor: pointer;">
               <input type="radio" name="export-format" value="json" id="opt-fmt-json">
               <div>
                 <strong style="color: var(--text-primary); font-size: 12px;">Struktura (.json)</strong>
                 <div style="font-size: 10px; color: var(--text-muted);">Metadane sesji</div>
               </div>
             </label>
-            <label class="format-card" style="display: flex; align-items: center; gap: 8px; padding: 10px; background: rgba(255, 255, 255, 0.02); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 6px; cursor: pointer;">
+            <label class="format-card"
+              style="display: flex; align-items: center; gap: 8px; padding: 10px; background: rgba(255, 255, 255, 0.02); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 6px; cursor: pointer;">
               <input type="radio" name="export-format" value="html" id="opt-fmt-html">
               <div>
                 <strong style="color: var(--text-primary); font-size: 12px;">Strona (.html)</strong>
@@ -402,15 +449,19 @@
             </label>
           </div>
           <div style="display: flex; gap: 8px;">
-            <input type="text" id="export-filename" placeholder="Lightning_Rozmowa.md" style="flex: 1; background: rgba(0,0,0,0.3); border: 1px solid var(--glass-border); border-radius: 6px; padding: 8px 12px; color: #fff; font-size: 12px;">
-            <button id="btn-do-export-session" class="control-btn accent small" style="white-space: nowrap;">💾 ZAPISZ SESJĘ</button>
+            <input type="text" id="export-filename" placeholder="Lightning_Rozmowa.md"
+              style="flex: 1; background: rgba(0,0,0,0.3); border: 1px solid var(--glass-border); border-radius: 6px; padding: 8px 12px; color: #fff; font-size: 12px;">
+            <button id="btn-do-export-session" class="control-btn accent small" style="white-space: nowrap;">💾 ZAPISZ
+              SESJĘ</button>
           </div>
         </div>
 
         <!-- Section 4: Local Data Inventory -->
         <div class="options-section" style="margin-bottom: 20px;">
-          <div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 6px;">
-            <h4 style="color: var(--text-primary); font-size: 13px; margin: 0; display: flex; align-items: center; gap: 6px;">
+          <div
+            style="display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 6px;">
+            <h4
+              style="color: var(--text-primary); font-size: 13px; margin: 0; display: flex; align-items: center; gap: 6px;">
               <span>🔐</span> LOKALNE DANE I RETENCJA
             </h4>
             <div style="display: flex; gap: 8px;">
@@ -421,11 +472,13 @@
             </div>
           </div>
           <p style="font-size: 11px; color: var(--text-secondary); margin-bottom: 8px;">
-            Metadane lokalnych magazynów — bez odczytu treści plików. Inwentaryzacja wymaga poziomu Workspace (L2), a szczegóły sejfu poziomu 3. Czyszczenie R0 i R2 wymaga osobnego natywnego potwierdzenia.
+            Metadane lokalnych magazynów — bez odczytu treści plików. Inwentaryzacja wymaga poziomu Workspace (L2), a
+            szczegóły sejfu poziomu 3. Czyszczenie R0 i R2 wymaga osobnego natywnego potwierdzenia.
           </p>
           <div id="data-inventory" style="display: grid; gap: 6px; max-height: 190px; overflow-y: auto;"></div>
           <div style="display: flex; gap: 8px; margin-top: 8px;">
-            <input type="text" id="vault-secret-key" autocomplete="off" placeholder="Nazwa sekretu R4 do usunięcia" style="flex: 1; background: rgba(0,0,0,0.3); border: 1px solid var(--glass-border); border-radius: 6px; padding: 8px 12px; color: #fff; font-size: 12px;">
+            <input type="text" id="vault-secret-key" autocomplete="off" placeholder="Nazwa sekretu R4 do usunięcia"
+              style="flex: 1; background: rgba(0,0,0,0.3); border: 1px solid var(--glass-border); border-radius: 6px; padding: 8px 12px; color: #fff; font-size: 12px;">
             <button id="btn-delete-vault-secret" class="control-btn small">USUŃ R4</button>
             <button id="btn-export-vault-secret" class="control-btn small">EKSPORTUJ R4</button>
           </div>
@@ -433,23 +486,29 @@
 
         <!-- Section 5: Online Connectors -->
         <div class="options-section" style="margin-bottom: 20px;">
-          <h4 style="color: var(--text-primary); font-size: 13px; margin-bottom: 6px; display: flex; align-items: center; gap: 6px;">
+          <h4
+            style="color: var(--text-primary); font-size: 13px; margin-bottom: 6px; display: flex; align-items: center; gap: 6px;">
             <span>🌐</span> ŁĄCZNIKI ONLINE
           </h4>
-          <label style="display: flex; align-items: center; gap: 12px; padding: 10px 14px; background: rgba(255, 255, 255, 0.02); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 8px; cursor: pointer;">
+          <label
+            style="display: flex; align-items: center; gap: 12px; padding: 10px 14px; background: rgba(255, 255, 255, 0.02); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 8px; cursor: pointer;">
             <input type="checkbox" id="chk-online-mode">
             <div>
               <div style="font-size: 12px; font-weight: 600; color: var(--text-primary);">Włącz tryb online</div>
-              <div style="font-size: 11px; color: var(--text-muted);">Domyślnie wyłączony. Włączenie wymaga L2 i osobnego potwierdzenia; każdy łącznik wymaga własnej zgody.</div>
+              <div style="font-size: 11px; color: var(--text-muted);">Domyślnie wyłączony. Włączenie wymaga L2 i
+                osobnego potwierdzenia; każdy łącznik wymaga własnej zgody.</div>
             </div>
           </label>
-          <div id="connector-registry" style="display: grid; gap: 6px; max-height: 230px; overflow-y: auto; margin-top: 8px;"></div>
+          <div id="connector-registry"
+            style="display: grid; gap: 6px; max-height: 230px; overflow-y: auto; margin-top: 8px;"></div>
         </div>
 
         <!-- Section 6: Permission Report -->
         <div class="options-section" style="margin-bottom: 20px;">
-          <div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 6px;">
-            <h4 style="color: var(--text-primary); font-size: 13px; margin: 0; display: flex; align-items: center; gap: 6px;">
+          <div
+            style="display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 6px;">
+            <h4
+              style="color: var(--text-primary); font-size: 13px; margin: 0; display: flex; align-items: center; gap: 6px;">
               <span>🛡️</span> RAPORT UPRAWNIEŃ
             </h4>
             <button id="btn-refresh-permission-report" class="control-btn small">ODŚWIEŻ</button>
@@ -460,10 +519,24 @@
           <div id="permission-report" style="display: grid; gap: 6px; max-height: 220px; overflow-y: auto;"></div>
         </div>
 
+        <!-- Section 6b: About & Licenses -->
+        <div class="options-section" style="margin-bottom: 20px;">
+          <h4 style="color: var(--text-primary); font-size: 13px; margin-bottom: 6px; display: flex; align-items: center; gap: 6px;">
+            <span>📜</span> O PROGRAMIE I LICENCJE
+          </h4>
+          <p style="font-size: 11px; color: var(--text-secondary); line-height: 1.5; margin: 0;">
+            <strong>Lightning V11 (64-bit)</strong> — Copyright © 2026 Andrzej Mątewski (V1B3hR / VIBER). Licencja aplikacji: <strong>MIT</strong> (plik <code>LICENSE</code>).<br>
+            Dołączony lokalny model <strong>Qwen 2.5 Coder</strong> udostępniany na licencji <strong>Apache License 2.0</strong> (szczegóły: <code>NOTICE.md</code>).<br>
+            Wykaz otwartoźródłowych bibliotek Rust i JS: <code>THIRD_PARTY_LICENSES.txt</code>.
+          </p>
+        </div>
+
         <!-- Section 7: Cognitive Identity -->
-        <div style="padding: 10px 14px; background: rgba(0, 210, 255, 0.04); border-radius: 8px; border: 1px solid rgba(0, 210, 255, 0.15); display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
+        <div
+          style="padding: 10px 14px; background: rgba(0, 210, 255, 0.04); border-radius: 8px; border: 1px solid rgba(0, 210, 255, 0.15); display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
           <div style="font-size: 11px; color: var(--text-secondary);">
-            Głos Kognitywny: <strong style="color: #38bdf8;">Lightning</strong> | Architekt: <strong style="color: #fff;">Andrzej Mątewski (V1B3hR)</strong>
+            Głos Kognitywny: <strong style="color: #38bdf8;">Lightning</strong> | Architekt: <strong
+              style="color: #fff;">Andrzej Mątewski (V1B3hR)</strong>
           </div>
           <button id="btn-save-options-close" class="control-btn accent small">ZAMKNIJ OPCJE</button>
         </div>
@@ -475,11 +548,17 @@
       <div class="startup-card" style="border: 2px solid #ef4444; max-width: 480px;">
         <span class="startup-logo" style="color: #ef4444;">🛡️</span>
         <h2 style="color: #ef4444;">TARCZA AEGIS: WYKRYTO INTRUZA!</h2>
-        <p id="aegis-alert-text" style="color: var(--text-primary); font-size: 13px; margin: 12px 0;">Hola hola! Wykryto nieautoryzowaną próbę ingerencji procesu w system Windows.</p>
-        <div id="aegis-alert-details" style="background: rgba(15, 23, 42, 0.9); padding: 10px; border-radius: 6px; font-family: var(--font-family-mono); font-size: 11px; color: #fca5a5; margin-bottom: 16px; text-align: left;"></div>
+        <p id="aegis-alert-text" style="color: var(--text-primary); font-size: 13px; margin: 12px 0;">Hola hola! Wykryto
+          nieautoryzowaną próbę ingerencji procesu w system Windows.</p>
+        <div id="aegis-alert-details"
+          style="background: rgba(15, 23, 42, 0.9); padding: 10px; border-radius: 6px; font-family: var(--font-family-mono); font-size: 11px; color: #fca5a5; margin-bottom: 16px; text-align: left;">
+        </div>
         <div style="display: flex; gap: 8px; justify-content: center;">
-          <button id="btn-aegis-quarantine" class="control-btn" style="background: rgba(239, 68, 68, 0.3); border-color: #ef4444; color: #fca5a5;">IZOLUJ W PIASKOWNICY</button>
-          <button id="btn-aegis-terminate" class="control-btn" style="background: rgba(239, 68, 68, 0.8); color: white;">ZAKOŃCZ PROCES</button>
+          <button id="btn-aegis-quarantine" class="control-btn"
+            style="background: rgba(239, 68, 68, 0.3); border-color: #ef4444; color: #fca5a5;">IZOLUJ W
+            PIASKOWNICY</button>
+          <button id="btn-aegis-terminate" class="control-btn"
+            style="background: rgba(239, 68, 68, 0.8); color: white;">ZAKOŃCZ PROCES</button>
           <button id="btn-aegis-allow" class="control-btn">ZEZWÓL (POZIOM 3)</button>
         </div>
       </div>
@@ -502,4 +581,5 @@
     </footer>
   </div>
 </body>
+
 </html>

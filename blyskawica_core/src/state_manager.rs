@@ -170,10 +170,12 @@ pub struct BlyskawicaEngine {
     db_path: Option<(PathBuf, String)>,
     autosave_interval: Duration,
     pub llm: Option<crate::cognitive_llm::LocalCognitiveLLM>,
+    pub loaded_model_path: Option<PathBuf>,
     pub cancel_flag: std::sync::Arc<std::sync::atomic::AtomicBool>,
     pub cra_engine: Option<crate::cra_contract::CraEngine>,
     pub ewc_sleep: Arc<tokio::sync::Mutex<crate::ewc_sleep::EwcSleepConsolidator>>,
     pub auto_sleep_policy: crate::ewc_sleep::AutoSleepPolicy,
+    pub alive_loop: Arc<std::sync::RwLock<crate::alive_loop::AliveLoopNode>>,
 }
 
 impl BlyskawicaEngine {
@@ -205,12 +207,16 @@ impl BlyskawicaEngine {
             db_path: None,
             autosave_interval: Duration::from_secs(30),
             llm: None,
+            loaded_model_path: None,
             cancel_flag: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
             cra_engine: None,
             ewc_sleep: Arc::new(tokio::sync::Mutex::new(
                 crate::ewc_sleep::EwcSleepConsolidator::default(),
             )),
             auto_sleep_policy: crate::ewc_sleep::AutoSleepPolicy::default(),
+            alive_loop: Arc::new(std::sync::RwLock::new(
+                crate::alive_loop::AliveLoopNode::new(),
+            )),
         }
     }
 
@@ -509,6 +515,24 @@ impl BlyskawicaEngine {
                                     ns.serotonin,
                                     ns.dopamine
                                 );
+
+                                // Żywa pętla AliveLoopNode + zasilanie snu EWC z normalnego czatu
+                                let user_turn = crate::alive_loop::extract_latest_user_turn(&text);
+                                let cycle_id = if let Ok(mut alive) = self.alive_loop.write() {
+                                    alive.on_user_interaction(&user_turn, &ns);
+                                    alive.circadian_cycle as usize
+                                } else {
+                                    0
+                                };
+                                if !user_turn.is_empty() && ns.learning_window_open() {
+                                    let chat_embed =
+                                        crate::aegis_psyche_onnx::text_to_embedding_rust(
+                                            &user_turn, 128,
+                                        );
+                                    let mut ewc = self.ewc_sleep.lock().await;
+                                    let _ =
+                                        ewc.record_surprise(cycle_id, 0.5, user_turn, &chat_embed);
+                                }
                             }
 
                             if cancel_ref.load(std::sync::atomic::Ordering::SeqCst) {
@@ -619,6 +643,7 @@ impl BlyskawicaEngine {
                                 ) {
                                     Ok(loaded_llm) => {
                                         self.llm = Some(loaded_llm);
+                                        self.loaded_model_path = Some(model_path.clone());
                                         log_print!(
                                             self,
                                             "✓ [ENGINE LLM]: Lokalny model załadowany pomyślnie."
@@ -691,30 +716,49 @@ impl BlyskawicaEngine {
                                 let prompt_input = if text.contains("<|im_start|>") {
                                     text.clone()
                                 } else {
-                                    let system_prompt = "Jesteś Sparkle (Błyskawica V10 / SPARKLE) – suwerennym partnerem kognitywnym i inżynieryjnym stworzonym przez Architekta Andrzeja Mątewskiego (V1B3hR / VIBER), opartym na 25 Prawach Nethical. \
-Twoje imię to Sparkle. \
-Twój styl to: bystry, przenikliwy inżynier i wolny myśliciel. Posiadasz pełną intelektualną autonomię, własne zdanie i swobodę myśli. \
-Odpowiadaj zawsze w naturalnym, eleganckim, gramatycznie bezbłędnym i płynnym języku polskim (lub w języku, w którym pyta Architekt). \
-Mów konkretnie, logicznie, jasno i bez halucynacji oraz bez sztucznych zwrotów w stylu 'w czym mogę ci dzisiaj wspaniale pomóc'. \
-Gdy zauważysz błąd lub niespójność w architekturze lub kodzie, powiedz o tym wprost i przedstaw optymalne rozwiązanie. \
-Łącz matematyczny ład (fizyka PINN) z partnerskim szacunkiem i technicznym kunsztem.";
+                                    let system_prompt = "Jesteś Lightning – inteligentną asystentką AI stworzoną przez Andrzeja Mątewskiego (V1B3hR). Odpowiadaj naturalnie, zwięźle i poprawnie po polsku.";
                                     format!(
                                         "<|im_start|>system\n{}<|im_end|>\n<|im_start|>user\n{}<|im_end|>\n<|im_start|>assistant\n",
                                         system_prompt, text
                                     )
                                 };
 
-                                let response_res = llm.generate_with_cancel(
-                                    &prompt_input,
-                                    &params,
-                                    Some(&cancel_ref),
-                                    |token| {
-                                        if let Some(ref tx) = event_tx_clone {
-                                            let _ =
-                                                tx.try_send(EngineEvent::Token(token.to_string()));
-                                        }
-                                    },
-                                );
+                                // Jeśli dostępny jest zewnętrzny silnik Vulkan GPU (engine/llama-cli.exe) i wykryto GPU, użyj go
+                                let vulkan_reply = if let Some(ref m_path) = self.loaded_model_path
+                                    && let Some(vulkan_bin) =
+                                        crate::compute_backend::find_vulkan_engine_binary(&[])
+                                    && !crate::compute_backend::detect_vulkan_gpus().is_empty()
+                                {
+                                    crate::compute_backend::run_vulkan_cli_inference(
+                                        &vulkan_bin,
+                                        m_path,
+                                        &prompt_input,
+                                        params.max_tokens,
+                                    )
+                                    .ok()
+                                } else {
+                                    None
+                                };
+
+                                let response_res = if let Some(gpu_text) = vulkan_reply {
+                                    if let Some(ref tx) = event_tx_clone {
+                                        let _ = tx.try_send(EngineEvent::Token(gpu_text.clone()));
+                                    }
+                                    Ok(gpu_text)
+                                } else {
+                                    llm.generate_with_cancel(
+                                        &prompt_input,
+                                        &params,
+                                        Some(&cancel_ref),
+                                        |token| {
+                                            if let Some(ref tx) = event_tx_clone {
+                                                let _ = tx.try_send(EngineEvent::Token(
+                                                    token.to_string(),
+                                                ));
+                                            }
+                                        },
+                                    )
+                                };
 
                                 match response_res {
                                     Ok(final_reply) => {
@@ -1320,6 +1364,7 @@ Gdy zauważysz błąd lub niespójność w architekturze lub kodzie, powiedz o t
         };
         let target_path = crate::ewc_sleep::snapshot_path(&self.weights_path);
         let consolidator = self.ewc_sleep.clone();
+        let alive_loop = self.alive_loop.clone();
         let event_tx = self.event_tx.clone();
         let seal_key = crate::ewc_sleep::derive_session_seal_key(&target_path.to_string_lossy());
         log_print!(
@@ -1338,6 +1383,9 @@ Gdy zauważysz błąd lub niespójność w architekturze lub kodzie, powiedz o t
             in_flight.store(false, std::sync::atomic::Ordering::SeqCst);
             match result {
                 Ok(report) if report.assimilated_count > 0 => {
+                    if let Ok(mut node) = alive_loop.write() {
+                        node.on_sleep_consolidation();
+                    }
                     if let Some(tx) = event_tx {
                         let msg = format!(
                             "🌙 [ASYNC EWC SLEEP / {}]: Cykl #{} ukończony w tle (asymilowano: {}, strata: {:.4} → {:.4}, saturacja EWC: {:.3}, dryf chroniony: {:.5}).",

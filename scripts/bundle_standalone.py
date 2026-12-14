@@ -1,6 +1,6 @@
 """
-⚡ BŁYSKAWICA STANDALONE BUNDLER
-Tworzy samowystarczalną, w 100% przenośną i offline paczkę Błyskawicy (SPARKLE V10).
+⚡ LIGHTNING STANDALONE BUNDLER
+Tworzy samowystarczalną, w 100% przenośną i offline paczkę Lightning V11 (wcześniej Błyskawica / SPARKLE).
 Wymagania: 0 zależności zewnętrznych u użytkownika końcowego.
 """
 
@@ -17,7 +17,7 @@ if hasattr(sys.stderr, "reconfigure"):
 
 def create_standalone_bundle() -> bool:
     print("=" * 70)
-    print("⚡ TWORZENIE PACZKI BŁYSKAWICA STANDALONE (OFFLINE PORTABLE)")
+    print("⚡ TWORZENIE PACZKI LIGHTNING STANDALONE (OFFLINE PORTABLE)")
     print("=" * 70)
 
     repo_root = Path(__file__).resolve().parent.parent
@@ -82,10 +82,10 @@ def create_standalone_bundle() -> bool:
 
     print("\n[4/4] Weryfikacja plików startowych i manifestu...")
     # Launcher BAT
-    launcher_bat = dist_dir / "Uruchom_Blyskawica.bat"
+    launcher_bat = dist_dir / "Uruchom_Lightning.bat"
     launcher_bat.write_text(
         "@echo off\n"
-        "title Blyskawica Standalone AI\n"
+        "title Lightning V11 — Standalone Offline AI\n"
         "cd /d \"%~dp0\"\n"
         "start \"\" sparkle_app.exe\n",
         encoding="utf-8"
@@ -100,13 +100,13 @@ def create_standalone_bundle() -> bool:
     readme_txt = dist_dir / "README.txt"
     readme_txt.write_text(
         "====================================================================\n"
-        "⚡ BŁYSKAWICA (SPARKLE V10) — SUWERENNY ASYSTENT KOGNITYWNY\n"
+        "⚡ LIGHTNING V11 — SUWERENNY ASYSTENT KOGNITYWNY (AI + IDE)\n"
         "====================================================================\n\n"
         "Twórca / Architekt: Andrzej Mątewski (V1B3hR / VIBER)\n"
         "Silnik: Natywny Rust (Tauri v2 + Candle GGUF SLM)\n"
         "Wymagania: W 100% Standalone & Offline. Brak wymogu Pythona, Ollamy czy serwerów.\n\n"
         "URUCHOMIENIE:\n"
-        "Kliknij dwukrotnie w 'Uruchom_Blyskawica.bat' lub bezpośrednio w 'sparkle_app.exe'.\n",
+        "Kliknij dwukrotnie w 'Uruchom_Lightning.bat' lub bezpośrednio w 'sparkle_app.exe'.\n",
         encoding="utf-8"
     )
 

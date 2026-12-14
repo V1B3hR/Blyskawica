@@ -10,7 +10,7 @@ export function dialogForModel(history) {
   let pendingUser = null;
   for (const message of history) {
     const isUser = message.sender === "Użytkownik";
-    const isAssistant = message.sender === "Sparkle" || message.sender.includes("Błyskawica");
+    const isAssistant = message.sender === "Lightning" || message.sender === "Sparkle" || message.sender.includes("Błyskawica");
     if (isUser) {
       pendingUser = message;
     } else if (isAssistant && pendingUser) {

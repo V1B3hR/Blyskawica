@@ -127,9 +127,13 @@ impl Soul {
     pub fn new(proposed_user: Option<&str>) -> Self {
         let now_str = current_timestamp_iso();
         let fp = UserFingerprint::detect();
-        let active_user = proposed_user
-            .map(|s| s.to_string())
-            .unwrap_or_else(|| fp.username.clone());
+        let active_user = proposed_user.map(|s| s.to_string()).unwrap_or_else(|| {
+            if is_architect(&fp.username) {
+                "Andrzej".to_string()
+            } else {
+                fp.username.clone()
+            }
+        });
 
         let is_arch = is_architect(&active_user);
         let nickname = if is_arch {

@@ -11,6 +11,7 @@ use tauri::{AppHandle, Emitter, Manager, State};
 use tokio::sync::mpsc;
 
 mod chat_autosave;
+mod online_services;
 mod workspace;
 
 use workspace::{
@@ -72,6 +73,8 @@ pub struct AppStateInner {
     quantum_bridge: blyskawica_core::quantum_core::QuantumEntanglementBridge,
     last_ewc_sleep_report: Option<blyskawica_core::ewc_sleep::EwcSleepReport>,
     nethical_gateway: blyskawica_core::nethical_gateway::NethicalFormalGateway,
+    soul: blyskawica_core::soul::Soul,
+    alive_loop: Arc<std::sync::RwLock<blyskawica_core::alive_loop::AliveLoopNode>>,
 }
 
 pub struct AppState(pub Mutex<AppStateInner>);
@@ -100,10 +103,11 @@ const CONNECTOR_DEFINITIONS: &[ConnectorDefinition] = &[
     ConnectorDefinition {
         id: "internet_search",
         label: "Wyszukiwanie w internecie",
-        destination: "Zewnętrzny dostawca wyszukiwania — nie skonfigurowano.",
-        data_disclosure: "Żadne dane nie są wysyłane: transport nie jest zaimplementowany.",
-        implementation_status: "Planowany; nie można go aktywować.",
-        can_be_enabled: false,
+        destination: "https://pl.wikipedia.org/w/api.php oraz https://api.duckduckgo.com",
+        data_disclosure:
+            "Wyłącznie wpisane zapytanie wyszukiwania (bez historii rozmowy ani plików lokalnych).",
+        implementation_status: "Aktywny w trybie Online po wyrażeniu zgody użytkownika (L2).",
+        can_be_enabled: true,
     },
     ConnectorDefinition {
         id: "cloud_backup",
@@ -124,11 +128,13 @@ const CONNECTOR_DEFINITIONS: &[ConnectorDefinition] = &[
     },
     ConnectorDefinition {
         id: "cognitive_guest",
-        label: "Gość Kognitywny (zewnętrzne API LLM)",
-        destination: "Planowane zewnętrzne API modelu gościa.",
-        data_disclosure: "Brak transportu do modelu gościa.",
-        implementation_status: "Niedostępny w tej wersji.",
-        can_be_enabled: false,
+        label: "Gość Kognitywny (zewnętrzne modele AI)",
+        destination:
+            "Wybrany dostawca Gościa: Google Gemini, OpenAI GPT, Anthropic Claude, DeepSeek lub lokalna Ollama.",
+        data_disclosure:
+            "Wyłącznie zapytanie i opcjonalny kontekst rozmowy wysłane do wybranego Gościa; klucz API szyfrowany w lokalnym sejfie.",
+        implementation_status: "Aktywny w trybie Online po wyrażeniu zgody użytkownika (L2).",
+        can_be_enabled: true,
     },
 ];
 
@@ -762,6 +768,7 @@ async fn start_engine(app_handle: AppHandle, state: State<'_, AppState>) -> Resu
     .with_db(db_dir, file_basename.to_string())?;
 
     let (event_tx, mut event_rx) = mpsc::channel(100);
+    engine.alive_loop = inner.alive_loop.clone();
     engine.set_event_sender(event_tx);
     let tx = engine.get_sender();
     let engine_session = Arc::new(());
@@ -2423,6 +2430,221 @@ fn get_nethical_gateway_summary(state: State<'_, AppState>) -> Result<serde_json
     Ok(inner.nethical_gateway.stats_summary())
 }
 
+fn guest_key_vault_path(app_handle: &AppHandle, provider: &str) -> Result<PathBuf, String> {
+    if online_services::find_guest_spec(provider).is_none() {
+        return Err(format!("Nieznany dostawca Gościa: {provider}"));
+    }
+    Ok(app_runtime_data_dir(app_handle)
+        .join("vault")
+        .join(format!("guest_key_{provider}.enc")))
+}
+
+#[tauri::command]
+async fn search_internet(
+    state: State<'_, AppState>,
+    query: String,
+) -> Result<Vec<online_services::WebSearchItem>, String> {
+    {
+        let inner = state
+            .0
+            .lock()
+            .map_err(|_| "Błąd blokady stanu aplikacji".to_string())?;
+        if !connector_access_granted(
+            inner.online_mode,
+            &inner.connector_consents,
+            "internet_search",
+        ) {
+            return Err(
+                "Wyszukiwanie w internecie wymaga włączenia Trybu Online (Opcje → L2) oraz zgody na łącznik 'Wyszukiwanie w internecie'."
+                    .into(),
+            );
+        }
+    }
+    tokio::task::spawn_blocking(move || online_services::search_web_online(&query))
+        .await
+        .map_err(|e| format!("Błąd zadania wyszukiwania: {e}"))?
+}
+
+#[tauri::command]
+fn get_guest_models(app_handle: AppHandle) -> Result<Vec<online_services::GuestModelInfo>, String> {
+    let mut items = Vec::with_capacity(online_services::GUEST_MODEL_CATALOG.len());
+    for spec in online_services::GUEST_MODEL_CATALOG {
+        let has_key = if !spec.requires_api_key {
+            true
+        } else {
+            guest_key_vault_path(&app_handle, spec.id)
+                .map(|p| p.is_file())
+                .unwrap_or(false)
+        };
+        items.push(online_services::GuestModelInfo {
+            id: spec.id.to_string(),
+            provider: spec.provider.to_string(),
+            display_name: spec.display_name.to_string(),
+            model_id: spec.model_id.to_string(),
+            requires_api_key: spec.requires_api_key,
+            has_api_key: has_key,
+            description: spec.description.to_string(),
+        });
+    }
+    Ok(items)
+}
+
+#[tauri::command]
+fn save_guest_api_key(
+    app_handle: AppHandle,
+    state: State<'_, AppState>,
+    provider: String,
+    api_key: String,
+) -> Result<String, String> {
+    {
+        let inner = state
+            .0
+            .lock()
+            .map_err(|_| "Błąd blokady stanu aplikacji".to_string())?;
+        if inner.permission_level < 2 {
+            return Err(
+                "Zapis klucza API w sejfie wymaga poziomu uprawnień L2 (Workspace).".into(),
+            );
+        }
+    }
+    let spec = online_services::find_guest_spec(&provider)
+        .ok_or_else(|| format!("Nieznany dostawca Gościa: {provider}"))?;
+    if !spec.requires_api_key {
+        return Ok(format!("{} nie wymaga klucza API.", spec.display_name));
+    }
+    let trimmed = api_key.trim();
+    if trimmed.is_empty() || trimmed.len() > 512 || trimmed.chars().any(|c| c.is_control()) {
+        return Err("Klucz API musi być niepustym ciągiem znaków bez znaków sterujących.".into());
+    }
+    let path = guest_key_vault_path(&app_handle, &provider)?;
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)
+            .map_err(|e| format!("Nie można utworzyć katalogu sejfu: {e}"))?;
+    }
+    let encrypted = blyskawica_core::native_security::protect_secret(trimmed.as_bytes())
+        .map_err(|e| format!("Błąd szyfrowania klucza API: {e}"))?;
+    std::fs::write(&path, encrypted)
+        .map_err(|e| format!("Błąd zapisu klucza API w sejfie: {e}"))?;
+    Ok(format!(
+        "Zapisano zaszyfrowany klucz API dla {}.",
+        spec.display_name
+    ))
+}
+
+#[tauri::command]
+async fn ask_guest_model(
+    app_handle: AppHandle,
+    state: State<'_, AppState>,
+    provider: String,
+    prompt: String,
+    context: Option<String>,
+) -> Result<online_services::GuestReply, String> {
+    {
+        let inner = state
+            .0
+            .lock()
+            .map_err(|_| "Błąd blokady stanu aplikacji".to_string())?;
+        if !connector_access_granted(
+            inner.online_mode,
+            &inner.connector_consents,
+            "cognitive_guest",
+        ) {
+            return Err(
+                "Zaproszenie Gościa AI wymaga włączenia Trybu Online (Opcje → L2) oraz zgody na łącznik 'Gość Kognitywny'."
+                    .into(),
+            );
+        }
+    }
+    let spec = online_services::find_guest_spec(&provider)
+        .ok_or_else(|| format!("Nieznany dostawca Gościa: {provider}"))?;
+
+    let api_key = if spec.requires_api_key {
+        let path = guest_key_vault_path(&app_handle, &provider)?;
+        if !path.is_file() {
+            return Err(format!(
+                "Brak zapisanego klucza API dla {}. Wpisz i zapisz swój klucz w panelu Gościa.",
+                spec.display_name
+            ));
+        }
+        let ciphertext =
+            std::fs::read(&path).map_err(|e| format!("Błąd odczytu klucza z sejfu: {e}"))?;
+        let plaintext = blyskawica_core::native_security::unprotect_secret(&ciphertext)
+            .map_err(|e| format!("Błąd deszyfracji klucza API: {e}"))?;
+        Some(
+            String::from_utf8(plaintext)
+                .map_err(|_| "Zapisany klucz API ma nieprawidłowe kodowanie UTF-8.".to_string())?,
+        )
+    } else {
+        None
+    };
+
+    tokio::task::spawn_blocking(move || {
+        online_services::query_guest_model(spec, api_key.as_deref(), &prompt, context.as_deref())
+    })
+    .await
+    .map_err(|e| format!("Błąd zapytania do Gościa AI: {e}"))?
+}
+
+#[tauri::command]
+async fn get_compute_devices(
+    app_handle: AppHandle,
+) -> Result<blyskawica_core::compute_backend::ComputeCapabilities, String> {
+    let engine_dir = app_runtime_data_dir(&app_handle).join("engine");
+    let probe = tokio::task::spawn_blocking(move || {
+        blyskawica_core::compute_backend::probe_compute_capabilities(&[engine_dir])
+    });
+    match tokio::time::timeout(Duration::from_secs(3), probe).await {
+        Ok(Ok(caps)) => Ok(caps),
+        _ => Ok(blyskawica_core::compute_backend::ComputeCapabilities {
+            architecture: format!("{}-{}", std::env::consts::ARCH, std::env::consts::OS),
+            active_backend: "candle_cpu".to_string(),
+            active_device_label: format!("CPU 64-bit ({})", std::env::consts::ARCH),
+            vulkan_engine_present: false,
+            gpus: Vec::new(),
+        }),
+    }
+}
+
+#[tauri::command]
+fn get_alive_profile(
+    state: State<'_, AppState>,
+) -> Result<blyskawica_core::alive_loop::AliveLoopSnapshot, String> {
+    let inner = state
+        .0
+        .lock()
+        .map_err(|_| "Błąd blokady stanu aplikacji".to_string())?;
+    let alive = inner
+        .alive_loop
+        .read()
+        .map_err(|_| "Błąd odczytu stanu AliveLoopNode".to_string())?;
+    Ok(alive.snapshot(&inner.soul))
+}
+
+#[tauri::command]
+fn set_active_user_name(
+    app_handle: AppHandle,
+    state: State<'_, AppState>,
+    name: String,
+) -> Result<blyskawica_core::alive_loop::AliveLoopSnapshot, String> {
+    let trimmed = name.trim();
+    if trimmed.is_empty() || trimmed.chars().count() > 64 || trimmed.chars().any(|c| c.is_control())
+    {
+        return Err("Imię użytkownika musi mieć od 1 do 64 znaków bez znaków sterujących.".into());
+    }
+    let mut inner = state
+        .0
+        .lock()
+        .map_err(|_| "Błąd blokady stanu aplikacji".to_string())?;
+    inner.soul.set_active_user(trimmed, Some(trimmed));
+    let soul_path = app_runtime_data_dir(&app_handle).join("soul_profile.enc");
+    let _ = inner.soul.save_encrypted(&soul_path);
+    let alive = inner
+        .alive_loop
+        .read()
+        .map_err(|_| "Błąd odczytu stanu AliveLoopNode".to_string())?;
+    Ok(alive.snapshot(&inner.soul))
+}
+
 impl Default for AppStateInner {
     fn default() -> Self {
         Self {
@@ -2447,6 +2669,10 @@ impl Default for AppStateInner {
             quantum_bridge: blyskawica_core::quantum_core::QuantumEntanglementBridge::new(),
             last_ewc_sleep_report: None,
             nethical_gateway: blyskawica_core::nethical_gateway::NethicalFormalGateway::new(),
+            soul: blyskawica_core::soul::Soul::default(),
+            alive_loop: Arc::new(std::sync::RwLock::new(
+                blyskawica_core::alive_loop::AliveLoopNode::new(),
+            )),
         }
     }
 }
@@ -2505,13 +2731,24 @@ pub fn run() {
             trigger_async_deep_sleep,
             get_ewc_sleep_status,
             verify_action_ethics,
-            get_nethical_gateway_summary
+            get_nethical_gateway_summary,
+            get_alive_profile,
+            set_active_user_name,
+            get_compute_devices,
+            search_internet,
+            get_guest_models,
+            save_guest_api_key,
+            ask_guest_model
         ])
         .setup(|app| {
             let state = app.state::<AppState>();
             let mut inner = state.0.lock().unwrap();
 
             let app_data_dir = app_runtime_data_dir(app.handle());
+            let soul_path = app_data_dir.join("soul_profile.enc");
+            if let Ok(restored_soul) = blyskawica_core::soul::Soul::load_encrypted(&soul_path) {
+                inner.soul = restored_soul;
+            }
             #[cfg(not(feature = "ui-smoke-isolation"))]
             {
                 let current_dir = std::env::current_dir().ok();
@@ -3245,13 +3482,26 @@ mod tests {
             "cognitive_guest"
         ));
 
-        // 3. Connectors without transport cannot be enabled
+        // 3. Implemented connectors require online_mode + explicit consent; unimplemented remain disabled
         let internet_search = super::connector_definition("internet_search")
             .expect("internet_search connector must exist");
-        assert!(!internet_search.can_be_enabled);
+        assert!(internet_search.can_be_enabled);
+        assert!(!super::connector_access_granted(
+            false,
+            &consents,
+            "internet_search"
+        ));
+        assert!(!super::connector_access_granted(
+            true,
+            &consents,
+            "internet_search"
+        ));
         let cloud_backup =
             super::connector_definition("cloud_backup").expect("cloud_backup connector must exist");
         assert!(!cloud_backup.can_be_enabled);
+        let nethical_docking = super::connector_definition("nethical_docking")
+            .expect("nethical_docking connector must exist");
+        assert!(!nethical_docking.can_be_enabled);
 
         // 4. Registry JSON reflects current online_mode and consents accurately
         let reg_offline = super::connector_registry_json(false, &consents);
@@ -3281,7 +3531,7 @@ mod tests {
             .iter()
             .find(|c| c["id"] == "cognitive_guest")
             .unwrap();
-        assert_eq!(guest_entry["can_be_enabled"], false);
+        assert_eq!(guest_entry["can_be_enabled"], true);
         assert_eq!(guest_entry["consented"], false);
     }
 

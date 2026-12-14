@@ -7,7 +7,7 @@
 ![Python](https://img.shields.io/badge/python-3.12%20%7C%203.13%20%7C%203.14-blue)
 ![Rust Tauri](https://img.shields.io/badge/desktop-Tauri%20v2%20%2B%20Rust%20Candle-orange)
 
-> **Lightning V11** *(wcześniej Błyskawica / SPARKLE)*: Zogniskowana przestrzeń robocza AI do myślenia, kodowania i kolaboracji. Samodzielny runtime Rust (RNT-01..03, SEC-01..04, V11.3 automatyczny asynchroniczny sen EWC, V11.4 formalna bramka etyczna 25 Praw Nethical) działa w 100% offline na Windows, Linux i macOS.
+> **Lightning V11** *(wcześniej Błyskawica / SPARKLE)*: Zogniskowana przestrzeń robocza AI do myślenia, kodowania i kolaboracji — aplikacja desktopowa oraz AI pod jedną nazwą **Lightning**. Samodzielny runtime Rust (RNT-01..03, SEC-01..04, V11.3 automatyczny asynchroniczny sen EWC, V11.4 formalna bramka etyczna 25 Praw Nethical) jest projektowany jako offline-first dla Windows, Linux i macOS; finalne deklaracje gotowości produkcyjnej wymagają zamknięcia otwartych bramek wydaniowych.
 >
 > A biologically inspired adaptive neural network framework with vectorized phase dynamics, paired with the native Rust/Tauri **Lightning** desktop shell. See the active [runtime contract](docs/technical/SPARKLE_RUNTIME_CONTRACT.md) and [remediation plan](docs/planning/2026-10-development-plan.md) for current product status.
 
@@ -18,7 +18,7 @@
 - [🚀 Quick Start](#-quick-start)
 - [🌟 Evolution & Development Phases Matrix](#-evolution--development-phases-matrix)
 - [💎 Key Achievements & Features](#-key-achievements--features)
-- [⚙️ Błyskawica / SPARKLE V10 Standalone Desktop Setup](#️-błyskawica--sparkle-v10-standalone-desktop-setup)
+- [⚙️ Lightning V11 Standalone Desktop Setup](#️-lightning-v11-standalone-desktop-setup)
 - [🧪 Testing & Quality](#-testing--quality)
 - [📚 Documentation Directory](#-documentation-directory)
 - [⚡ Nasza Wspólna Przygoda (Antigravity & V1B3hR)](#-nasza-wspólna-przygoda-antigravity--v1b3hr)
@@ -33,7 +33,7 @@ Get started in 5 minutes with our [Quick Start Guide](QUICKSTART.md) or use the 
 
 ```bash
 # Train using a configuration file
-python train.py --config config/training/mnist.yaml
+python train.py --config config/training/medium_batch_mnist.yaml
 
 # Train with specific dataset and hyperparameters
 python train.py --dataset mnist --epochs 20 --batch-size 128
@@ -145,9 +145,9 @@ Nodes dynamically transition through **ACTIVE**, **SLEEP**, **INTERACTIVE**, and
 
 ---
 
-## ⚙️ Błyskawica / SPARKLE V10 Standalone Desktop Setup
+## ⚙️ Lightning V11 Standalone Desktop Setup
 
-Błyskawica is being migrated to an offline-first Rust/Tauri runtime. The standard launch path keeps the Python sidecar disabled; production claims require the release gates in the active runtime contract to pass on supported platforms.
+Lightning (wcześniej Błyskawica / SPARKLE) jest migrowany do samodzielnego runtime Rust/Tauri w trybie offline-first. Standardowa ścieżka startowa utrzymuje pythonowy sidecar wyłączony; deklaracje produkcyjne wymagają przejścia bramek wydaniowych z aktywnego kontraktu runtime na wspieranych platformach.
 
 ```mermaid
 graph LR
@@ -164,9 +164,9 @@ graph LR
    ```
 2. **Download a Small Language Model (SLM)** in GGUF format and place it inside `model/` as `qwen2.5-1.5b-coder.gguf` (e.g. Qwen 2.5 Coder 1.5B Instruct GGUF).
 3. **Place the corresponding tokenizer** at `model/tokenizer.json`.
-4. **Launch SPARKLE**:
+4. **Launch Lightning**:
    ```cmd
-   Uruchom_Sparkle.bat
+   Uruchom_Lightning.bat
    ```
    This is a development setup. Validate the applicable runtime and release gates before treating it as a production installation.
 
