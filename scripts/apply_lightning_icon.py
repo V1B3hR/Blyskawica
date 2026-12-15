@@ -61,6 +61,12 @@ def main() -> int:
         resized = master.resize(dims, Image.Resampling.LANCZOS)
         resized.save(icons_dir / filename, format="PNG")
 
+    # Szeroki kafelek Windows / Microsoft Store (310x150) z wyśrodkowanym emblematem
+    wide_tile = Image.new("RGBA", (310, 150), (11, 17, 32, 255))
+    icon_for_wide = master.resize((126, 126), Image.Resampling.LANCZOS)
+    wide_tile.alpha_composite(icon_for_wide, ((310 - 126) // 2, (150 - 126) // 2))
+    wide_tile.save(icons_dir / "Wide310x150Logo.png", format="PNG")
+
     ico_sizes = [(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)]
     master.save(icons_dir / "icon.ico", format="ICO", sizes=ico_sizes)
 
