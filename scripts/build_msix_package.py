@@ -91,7 +91,7 @@ def main() -> int:
         print(result.stderr, file=sys.stderr)
         return result.returncode
 
-    print(f"Zbudowano paczkę MSIX dla Microsoft Store: {output_msix}")
+    print(f"Built Microsoft Store MSIX package: {output_msix}")
     return 0
 
 

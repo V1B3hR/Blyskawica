@@ -15,17 +15,25 @@ def main():
     binary = Path(sys.argv[1]).resolve(strict=True)
     evidence = Path("ui-evidence")
     evidence.mkdir(exist_ok=True)
-    with tempfile.TemporaryDirectory() as temp, sync_playwright() as pw:
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temp, sync_playwright() as pw:
         root = Path(temp)
         (root / ".sparkle-ui-smoke").touch()
         with socket.socket() as sock:
             sock.bind(("127.0.0.1", 0))
             port = sock.getsockname()[1]
-        env = dict(os.environ, SPARKLE_UI_SMOKE_ROOT=temp,
-                   WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=f"--remote-debugging-port={port} --remote-debugging-address=127.0.0.1")
+        env = dict(
+            os.environ,
+            SPARKLE_UI_SMOKE_ROOT=temp,
+            WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=(
+                f"--remote-debugging-port={port} "
+                "--remote-debugging-address=127.0.0.1 "
+                "--remote-allow-origins=*"
+            ),
+        )
         proc = subprocess.Popen([str(binary)], env=env)
         page = None
         observations = {}
+        connection_error = None
         try:
             deadline = time.monotonic() + 60
             while time.monotonic() < deadline:
@@ -34,10 +42,13 @@ def main():
                 try:
                     browser = pw.chromium.connect_over_cdp(f"http://127.0.0.1:{port}", timeout=2000)
                     break
-                except Exception:
+                except Exception as exc:
+                    connection_error = exc
                     time.sleep(0.5)
             else:
-                raise RuntimeError("WebView2 did not expose its test endpoint")
+                raise RuntimeError(
+                    f"WebView2 did not expose its test endpoint: {connection_error!r}"
+                )
             context = browser.contexts[0]
             page = context.pages[0] if context.pages else context.wait_for_event("page")
             page.locator("#tab-btn-guests").click()
