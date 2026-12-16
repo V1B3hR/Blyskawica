@@ -34,17 +34,17 @@ jobs:
       - name: Test native backend
         run: cargo test --locked --manifest-path sparkle_app/src-tauri/Cargo.toml --lib
       - name: Build isolated window
-        run: cargo build --locked --manifest-path sparkle_app/src-tauri/Cargo.toml --release --features ui-smoke-isolation,tauri/custom-protocol --example sparkle_ui_smoke
+        run: cargo build --locked --manifest-path sparkle_app/src-tauri/Cargo.toml --release --features ui-smoke-isolation,tauri/custom-protocol --bin sparkle_app
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
       - run: python -m pip install playwright==1.56.0
       - name: Check running WebView2 window
-        run: python scripts/check_tauri_window.py sparkle_app/src-tauri/target/release/examples/sparkle_ui_smoke.exe
+        run: python scripts/check_tauri_window.py sparkle_app/src-tauri/target/release/sparkle_app.exe
       - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: isolated-tauri-window
           path: |
-            sparkle_app/src-tauri/target/release/examples/sparkle_ui_smoke.exe
+            sparkle_app/src-tauri/target/release/sparkle_app.exe
             ui-evidence/

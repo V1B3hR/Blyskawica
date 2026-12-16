@@ -44,14 +44,15 @@ jobs:
       - name: Run Blyskawica Core Rust Tests
         run: cargo test --locked --manifest-path blyskawica_core/Cargo.toml
 
-      - name: Run Tauri Backend Rust Tests
-        run: cargo test --locked --manifest-path sparkle_app/src-tauri/Cargo.toml --lib
-
-      - name: Install Frontend Dependencies & Run Regression Tests
+      - name: Build Frontend & Run Regression Tests
         working-directory: sparkle_app
         run: |
           npm ci
           npm test
+          npm run build
+
+      - name: Run Tauri Backend Rust Tests
+        run: cargo test --locked --manifest-path sparkle_app/src-tauri/Cargo.toml --lib
 
       - name: Build Standalone Tauri Desktop Application & Installers (ADR 0002)
         working-directory: sparkle_app
