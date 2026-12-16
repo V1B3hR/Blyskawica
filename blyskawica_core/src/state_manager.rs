@@ -724,21 +724,42 @@ impl BlyskawicaEngine {
                                 };
 
                                 // Jeśli dostępny jest zewnętrzny silnik Vulkan GPU (engine/llama-cli.exe) i wykryto GPU, użyj go
-                                let vulkan_reply = if let Some(ref m_path) = self.loaded_model_path
-                                    && let Some(vulkan_bin) =
-                                        crate::compute_backend::find_vulkan_engine_binary(&[])
-                                    && !crate::compute_backend::detect_vulkan_gpus().is_empty()
-                                {
-                                    crate::compute_backend::run_vulkan_cli_inference(
-                                        &vulkan_bin,
-                                        m_path,
-                                        &prompt_input,
-                                        params.max_tokens,
-                                    )
-                                    .ok()
-                                } else {
-                                    None
-                                };
+                                let vulkan_reply =
+                                    match crate::compute_backend::find_vulkan_engine_binary(&[]) {
+                                        Ok(Some(vulkan_bin))
+                                            if self.loaded_model_path.is_some()
+                                                && !crate::compute_backend::detect_vulkan_gpus(
+                                                )
+                                                .is_empty() =>
+                                        {
+                                            let m_path = self.loaded_model_path.as_ref().unwrap();
+                                            match crate::compute_backend::run_vulkan_cli_inference(
+                                                &vulkan_bin,
+                                                m_path,
+                                                &prompt_input,
+                                                params.max_tokens,
+                                            ) {
+                                                Ok(reply) => Some(reply),
+                                                Err(error) => {
+                                                    log_print!(
+                                                        self,
+                                                        "⚠️ [ENGINE INTEGRITY]: Zewnętrzny silnik nie został użyty: {}",
+                                                        error
+                                                    );
+                                                    None
+                                                }
+                                            }
+                                        }
+                                        Err(error) => {
+                                            log_print!(
+                                                self,
+                                                "⚠️ [ENGINE INTEGRITY]: Zewnętrzny silnik został odrzucony: {}",
+                                                error
+                                            );
+                                            None
+                                        }
+                                        _ => None,
+                                    };
 
                                 let response_res = if let Some(gpu_text) = vulkan_reply {
                                     if let Some(ref tx) = event_tx_clone {

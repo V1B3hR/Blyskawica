@@ -7,6 +7,9 @@
 //! - `candle_cpu`: wbudowany natywny silnik Rust Candle na CPU (zawsze dostępny offline).
 
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::fs::File;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -152,8 +155,90 @@ pub fn detect_vulkan_gpus() -> Vec<DetectedGpu> {
     }
 }
 
-/// Szuka opcjonalnego 64-bitowego silnika Vulkan (`engine/llama-cli.exe`) obok aplikacji.
-pub fn find_vulkan_engine_binary(extra_dirs: &[PathBuf]) -> Option<PathBuf> {
+fn engine_sha256_sidecar(engine_bin: &Path) -> PathBuf {
+    let name = engine_bin
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "llama-cli".to_string());
+    engine_bin.with_file_name(format!("{name}.sha256"))
+}
+
+fn sha256_file(path: &Path) -> Result<String, String> {
+    let mut file = File::open(path)
+        .map_err(|e| format!("Nie można otworzyć silnika do kontroli SHA-256: {e}"))?;
+    let mut digest = Sha256::new();
+    let mut buf = [0u8; 64 * 1024];
+    loop {
+        let read = file
+            .read(&mut buf)
+            .map_err(|e| format!("Nie można odczytać silnika do kontroli SHA-256: {e}"))?;
+        if read == 0 {
+            break;
+        }
+        digest.update(&buf[..read]);
+    }
+    Ok(format!("{:x}", digest.finalize()))
+}
+
+fn verify_engine_binary(engine_bin: &Path) -> Result<(), String> {
+    let binary_metadata = std::fs::symlink_metadata(engine_bin)
+        .map_err(|_| "Nie znaleziono wskazanego binarnego silnika Vulkan.".to_string())?;
+    if !binary_metadata.file_type().is_file() || binary_metadata.file_type().is_symlink() {
+        return Err("Binarnego silnika Vulkan nie można bezpiecznie zweryfikować.".into());
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        if binary_metadata.file_attributes() & 0x400 != 0 {
+            return Err("Binarny silnik Vulkan jest punktem przekierowania.".into());
+        }
+    }
+    let sidecar = engine_sha256_sidecar(engine_bin);
+    let sidecar_metadata = std::fs::symlink_metadata(&sidecar).map_err(|e| {
+        format!(
+            "Brak zaufanego skrótu SHA-256 dla {}: {e}",
+            engine_bin.display()
+        )
+    })?;
+    if !sidecar_metadata.file_type().is_file() || sidecar_metadata.file_type().is_symlink() {
+        return Err("Nieprawidłowy plik skrótu SHA-256 silnika.".into());
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        if sidecar_metadata.file_attributes() & 0x400 != 0 {
+            return Err("Skrót SHA-256 silnika jest punktem przekierowania.".into());
+        }
+    }
+    let mut sidecar_bytes = Vec::new();
+    File::open(&sidecar)
+        .map_err(|e| format!("Nie można otworzyć skrótu silnika: {e}"))?
+        .take(1025)
+        .read_to_end(&mut sidecar_bytes)
+        .map_err(|e| format!("Nie można odczytać skrótu silnika: {e}"))?;
+    if sidecar_bytes.len() > 1024 {
+        return Err("Plik skrótu SHA-256 silnika jest zbyt duży.".into());
+    }
+    let sidecar_text =
+        std::str::from_utf8(&sidecar_bytes).map_err(|_| "Skrót silnika nie jest UTF-8.")?;
+    let expected = sidecar_text
+        .split_whitespace()
+        .next()
+        .map(str::trim)
+        .filter(|value| value.len() == 64 && value.bytes().all(|byte| byte.is_ascii_hexdigit()))
+        .ok_or_else(|| format!("Nieprawidłowy skrót SHA-256 w {}.", sidecar.display()))?;
+    let actual = sha256_file(engine_bin)?;
+    if !actual.eq_ignore_ascii_case(expected) {
+        return Err(format!(
+            "Niezgodność SHA-256 silnika {}. Plik nie zostanie uruchomiony.",
+            engine_bin.display()
+        ));
+    }
+    Ok(())
+}
+
+/// Szuka zweryfikowanego 64-bitowego silnika Vulkan obok aplikacji.
+pub fn find_vulkan_engine_binary(extra_dirs: &[PathBuf]) -> Result<Option<PathBuf>, String> {
     let bin_name = if cfg!(windows) {
         "llama-cli.exe"
     } else {
@@ -171,17 +256,17 @@ pub fn find_vulkan_engine_binary(extra_dirs: &[PathBuf]) -> Option<PathBuf> {
     for dir in search_dirs {
         let candidate = dir.join(bin_name);
         if candidate.is_file() {
-            return Some(candidate);
+            verify_engine_binary(&candidate)?;
+            return Ok(Some(candidate));
         }
     }
-    None
+    Ok(None)
 }
 
 /// Zwraca pełny, rzetelny raport możliwości obliczeniowych tej instalacji Lightning.
 pub fn probe_compute_capabilities(extra_dirs: &[PathBuf]) -> ComputeCapabilities {
     let gpus = detect_vulkan_gpus();
-    let vulkan_engine = find_vulkan_engine_binary(extra_dirs);
-    let vulkan_engine_present = vulkan_engine.is_some();
+    let vulkan_engine_present = matches!(find_vulkan_engine_binary(extra_dirs), Ok(Some(_)));
 
     let (active_backend, active_device_label) = match (vulkan_engine_present, gpus.first()) {
         (true, Some(primary_gpu)) => (
@@ -213,6 +298,7 @@ pub fn run_vulkan_cli_inference(
     prompt: &str,
     max_tokens: usize,
 ) -> Result<String, String> {
+    verify_engine_binary(engine_bin)?;
     let mut cmd = Command::new(engine_bin);
     cmd.arg("-m")
         .arg(model_path)
@@ -250,6 +336,62 @@ pub fn run_vulkan_cli_inference(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    fn engine_test_dir(label: &str) -> PathBuf {
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!(
+            "blyskawica-engine-integrity-{label}-{}-{nonce}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn engine_integrity_accepts_matching_sha256_only() {
+        let dir = engine_test_dir("valid");
+        let binary = dir.join(if cfg!(windows) {
+            "llama-cli.exe"
+        } else {
+            "llama-cli"
+        });
+        std::fs::write(&binary, b"trusted engine bytes").unwrap();
+        let sidecar = engine_sha256_sidecar(&binary);
+        std::fs::write(&sidecar, format!("{}\n", sha256_file(&binary).unwrap())).unwrap();
+
+        assert_eq!(
+            find_vulkan_engine_binary(std::slice::from_ref(&dir)).unwrap(),
+            Some(binary.clone())
+        );
+        assert!(verify_engine_binary(&binary).is_ok());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn engine_integrity_rejects_missing_or_mismatched_sha256() {
+        let dir = engine_test_dir("invalid");
+        let binary = dir.join(if cfg!(windows) {
+            "llama-cli.exe"
+        } else {
+            "llama-cli"
+        });
+        std::fs::write(&binary, b"untrusted engine bytes").unwrap();
+
+        let missing = find_vulkan_engine_binary(std::slice::from_ref(&dir)).unwrap_err();
+        assert!(missing.contains("Brak zaufanego skrótu SHA-256"));
+
+        let sidecar = engine_sha256_sidecar(&binary);
+        std::fs::write(&sidecar, format!("{}\n", "0".repeat(64))).unwrap();
+        let mismatch =
+            run_vulkan_cli_inference(&binary, Path::new("model.gguf"), "x", 1).unwrap_err();
+        assert!(mismatch.contains("Niezgodność SHA-256"));
+        assert!(find_vulkan_engine_binary(std::slice::from_ref(&dir)).is_err());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 
     #[test]
     fn parses_nvidia_amd_and_intel_vulkan_devices() {

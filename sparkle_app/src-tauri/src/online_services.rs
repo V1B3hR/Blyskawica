@@ -9,6 +9,8 @@ use serde::{Deserialize, Serialize};
 use std::io::Write;
 use std::process::{Command, Stdio};
 
+const MAX_CURL_RESPONSE_BYTES: u64 = 2 * 1024 * 1024;
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct WebSearchItem {
     pub title: String,
@@ -117,20 +119,26 @@ fn curl_quote(value: &str) -> String {
     out
 }
 
+fn curl_args(timeout_secs: u64) -> Vec<String> {
+    vec![
+        "--silent".into(),
+        "--show-error".into(),
+        "--fail".into(),
+        "--max-filesize".into(),
+        MAX_CURL_RESPONSE_BYTES.to_string(),
+        "--max-time".into(),
+        timeout_secs.to_string(),
+        "--config".into(),
+        "-".into(),
+    ]
+}
+
 fn run_curl_config(config_lines: &[String], timeout_secs: u64) -> Result<String, String> {
     let mut cmd = Command::new(curl_binary());
-    cmd.args([
-        "--silent",
-        "--show-error",
-        "--location",
-        "--max-time",
-        &timeout_secs.to_string(),
-        "--config",
-        "-",
-    ])
-    .stdin(Stdio::piped())
-    .stdout(Stdio::piped())
-    .stderr(Stdio::piped());
+    cmd.args(curl_args(timeout_secs))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
 
     #[cfg(windows)]
     {
@@ -504,6 +512,21 @@ pub fn query_guest_model(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn curl_transport_rejects_redirects_and_bounds_responses() {
+        let args = curl_args(30);
+        let expected_limit = MAX_CURL_RESPONSE_BYTES.to_string();
+        assert!(!args.iter().any(|arg| arg == "--location"));
+        assert_eq!(
+            args.windows(2)
+                .find(|pair| pair[0] == "--max-filesize")
+                .and_then(|pair| pair.get(1))
+                .map(String::as_str),
+            Some(expected_limit.as_str())
+        );
+        assert_eq!(args.last().map(String::as_str), Some("-"));
+    }
 
     #[test]
     fn parses_wikipedia_and_duckduckgo_payloads() {
