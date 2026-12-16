@@ -44,6 +44,11 @@ jobs:
       - name: Run Blyskawica Core Rust Tests
         run: cargo test --locked --manifest-path blyskawica_core/Cargo.toml
 
+      - name: Run Installer Integrity Regression Tests
+        run: |
+          python -m pip install pytest
+          python -m pytest tests/test_installer_integrity.py -q
+
       - name: Build Frontend & Run Regression Tests
         working-directory: sparkle_app
         run: |
