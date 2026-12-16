@@ -2833,11 +2833,23 @@ pub fn run() {
             }
 
             #[cfg(feature = "ui-smoke-isolation")]
-            tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::App("index.html".into()))
+            {
+                let mut window = tauri::WebviewWindowBuilder::new(
+                    app,
+                    "main",
+                    tauri::WebviewUrl::App("index.html".into()),
+                )
                 .title("Sparkle VIBE IDE — IZOLACJA TESTOWA")
                 .inner_size(1280.0, 840.0)
-                .data_directory(smoke_root().join("webview"))
-                .build()?;
+                .data_directory(smoke_root().join("webview"));
+                if let Ok(extra_args) = std::env::var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS") {
+                    let args = format!(
+                        "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection {extra_args}"
+                    );
+                    window = window.additional_browser_args(&args);
+                }
+                window.build()?;
+            }
             Ok(())
         });
 
